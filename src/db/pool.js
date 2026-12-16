@@ -3,10 +3,17 @@ import env from '../config/env.js';
 
 const { Pool } = pg;
 
+const sslConfig =
+  env.db.ssl === true ||
+    env.db.ssl === 'true' ||
+    Boolean(env.db.connectionString && env.db.connectionString.includes('sslmode=require'))
+    ? { rejectUnauthorized: false }
+    : env.db.ssl || false;
+
 const poolConfig = env.db.connectionString
   ? {
     connectionString: env.db.connectionString,
-    ssl: env.db.ssl,
+    ssl: sslConfig,
     max: env.db.max,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 15000
@@ -17,10 +24,10 @@ const poolConfig = env.db.connectionString
     database: env.db.database,
     user: env.db.user,
     password: env.db.password,
-    ssl: env.db.ssl,
+    ssl: sslConfig,
     max: env.db.max,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 5000
+    connectionTimeoutMillis: 15000
   };
 
 export const pool = new Pool(poolConfig);
