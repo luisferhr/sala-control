@@ -443,7 +443,11 @@
                     &#9733; Favoritos
                   </button>
                 </div>
-                <div class="filters-row" style="max-width: 380px;">
+                <div class="filters-row" style="max-width: 600px;">
+                  <select id="filter-notas-imp-sort" class="input-control" aria-label="Ordenar notas importantes">
+                    <option value="updated">Orden: Última actualización</option>
+                    <option value="created">Orden: Fecha de creación</option>
+                  </select>
                   <input
                     type="search"
                     id="filter-notas-imp-search"
@@ -453,7 +457,23 @@
                 </div>
               </div>
 
-              <div id="notas-importantes-list" class="important-notes-grid"></div>
+              <article class="panel">
+                <div class="table-wrap table-wrap-noflow">
+                  <table class="data-table notas-imp-table">
+                    <thead>
+                      <tr>
+                        <th class="col-ni-fav" title="Favorito">&#9733;</th>
+                        <th class="col-ni-fecha">Creación / Act.</th>
+                        <th class="col-ni-nota">Nota Importante</th>
+                        <th class="col-ni-autor">Publicado por</th>
+                        <th class="col-ni-estado">Estado</th>
+                        <th class="col-actions col-ni-actions">Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody id="notas-importantes-tbody"></tbody>
+                  </table>
+                </div>
+              </article>
             </section>
 
             <!-- Entregas por Turno (8001 Noche, 8002 Mañana, 8003 Tarde) -->

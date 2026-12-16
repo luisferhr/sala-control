@@ -125,6 +125,8 @@ export const api = {
     request(`/entregas/notas-importantes/${notaId}/respuestas`, { method: 'POST', body: payload }),
   toggleFavoritoNotaImportante: (notaId) =>
     request(`/entregas/notas-importantes/${notaId}/favorito`, { method: 'POST' }),
+  updateEstadoNotaImportante: (notaId, payload) =>
+    request(`/entregas/notas-importantes/${notaId}/estado`, { method: 'PATCH', body: payload }),
   deleteNotaImportante: (notaId) =>
     request(`/entregas/notas-importantes/${notaId}`, { method: 'DELETE' })
 };

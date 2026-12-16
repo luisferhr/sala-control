@@ -21,6 +21,17 @@ export const state = {
   selectedEquipo: null,
   selectedRegistro: null,
   selectedEntrega: null,
+  selectedNotaImportante: null,
+  equipoNotas: {
+    equipo: null,
+    items: [],
+    showNewForm: false,
+    filters: {
+      favoritos: false,
+      search: '',
+      sort: 'updated'
+    }
+  },
   filters: {
     statsTarjeta: '',
     salaRegistrosTarjeta: '',
@@ -52,7 +63,8 @@ export const state = {
     },
     notasImportantes: {
       favoritos: false,
-      search: ''
+      search: '',
+      sort: 'updated'
     },
     usuarios: {
       search: '',

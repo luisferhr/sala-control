@@ -769,13 +769,22 @@ export function renderSalaDetailView(sala) {
                   <div class="equipo-card-footer">
                     <span class="cell-sub"><strong>${eq.registros_abiertos}</strong> reg. activos · Criticidad ${escapeHtml(formatLabel(eq.criticidad))}</span>
                     <div class="row-actions">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-xs"
+                        data-action="open-equipo-notas"
+                        data-id="${eq.id}"
+                        title="Ver y agregar notas importantes de este equipo"
+                      >
+                        Notas (${eq.total_notas_equipo ?? 0})
+                      </button>
                       ${
                         admin
                           ? `
                             <button type="button" class="btn btn-ghost btn-xs" data-action="edit-equipo" data-id="${eq.id}">Editar</button>
                             <button type="button" class="btn btn-danger btn-xs" data-action="delete-equipo" data-id="${eq.id}" data-label="${escapeHtml(eq.codigo)}">Eliminar</button>
                           `
-                          : '<span class="btn btn-secondary btn-xs">Abrir ficha</span>'
+                          : ''
                       }
                     </div>
                   </div>
@@ -898,6 +907,14 @@ export function renderEquipoDetailView(equipo) {
         &larr; Volver a ${escapeHtml(equipo.sala_codigo)} (${escapeHtml(equipo.sala_nombre)})
       </button>
       <div class="toolbar-actions">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-action="open-equipo-notas"
+          data-id="${equipo.id}"
+        >
+          Notas del Equipo (${equipo.total_notas_equipo ?? 0})
+        </button>
         <button
           type="button"
           class="btn btn-primary btn-sm"
@@ -1093,19 +1110,23 @@ export function renderUsuariosTable() {
 /* ============================================================================
    Modales
    ============================================================================ */
-export function openModal({ title, subtitle = '', bodyHtml, large = false }) {
+export function openModal({ title, subtitle = '', bodyHtml, large = false, extraLarge = false }) {
   const modalRoot = document.getElementById('modal-root');
   const dialog = document.getElementById('modal-dialog');
   document.getElementById('modal-title').textContent = title;
   document.getElementById('modal-subtitle').textContent = subtitle;
   document.getElementById('modal-body').innerHTML = bodyHtml;
-  dialog.classList.toggle('modal-lg', large);
+  dialog.classList.toggle('modal-lg', Boolean(large && !extraLarge));
+  dialog.classList.toggle('modal-xl', Boolean(extraLarge));
   modalRoot.classList.remove('hidden');
 }
 
 export function closeModal() {
   document.getElementById('modal-root').classList.add('hidden');
   document.getElementById('modal-body').innerHTML = '';
+  state.selectedNotaImportante = null;
+  state.equipoNotas.equipo = null;
+  state.equipoNotas.showNewForm = false;
 }
 
 export function renderProfileModal() {
@@ -1939,98 +1960,380 @@ export function renderEntregasTable() {
     .join('');
 }
 
-export function renderNotasImportantes() {
-  const container = document.getElementById('notas-importantes-list');
-  const countLabel = document.getElementById('notas-imp-count-label');
-  if (!container) return;
-
-  const onlyFavs = Boolean(state.filters.notasImportantes.favoritos);
-  document.querySelectorAll('[data-notas-fav]').forEach((btn) => {
-    btn.classList.toggle('active', (btn.dataset.notasFav === 'true') === onlyFavs);
-  });
-
-  const rows = state.notasImportantes || [];
-  if (countLabel) {
-    countLabel.textContent = `${rows.length} nota(s) ${onlyFavs ? 'en favoritos' : 'publicadas'} · favoritas primero`;
-  }
-
-  if (rows.length === 0) {
-    container.innerHTML = `<div class="panel empty-state">${
-      onlyFavs
-        ? 'No tienes notas marcadas como favoritas todavía.'
-        : 'Aún no hay notas importantes publicadas. Usa "+ Nueva Nota Importante" para iniciar una conversación.'
-    }</div>`;
-    return;
+function buildNotasImportantesRowsHtml(rows, emptyMessage) {
+  if (!rows || rows.length === 0) {
+    return `<tr><td colspan="6" class="empty-state">${escapeHtml(emptyMessage)}</td></tr>`;
   }
 
   const admin = isAdmin();
   const myUserId = state.user?.id;
 
-  container.innerHTML = rows
+  return rows
     .map((n) => {
       const canDelete = admin || n.created_by === myUserId;
+      const isClosed = n.estado === 'cerrada';
       const replies = Array.isArray(n.respuestas) ? n.respuestas : [];
-      const repliesHtml =
-        replies.length > 0
-          ? `<div class="thread-replies">${replies
-              .map(
-                (r) => `
-                  <div class="thread-reply-item">
-                    <div class="thread-reply-meta">
-                      <strong>${escapeHtml(r.autor_nombre)}</strong>
-                      <span>${escapeHtml(formatDateTime(r.created_at))}</span>
-                    </div>
-                    <div>${escapeHtml(r.contenido)}</div>
-                  </div>
-                `
-              )
-              .join('')}</div>`
-          : '<span class="cell-sub">Sin respuestas aún. Sé el primero en comentar.</span>';
+      const preview =
+        n.contenido && n.contenido.length > 105
+          ? `${n.contenido.slice(0, 105)}...`
+          : n.contenido || '';
+      const lastReply = replies.length > 0 ? replies[replies.length - 1] : null;
+      const rowClasses = [
+        n.is_favorite ? 'row-favorite' : '',
+        isClosed ? 'row-closed-note' : ''
+      ]
+        .filter(Boolean)
+        .join(' ');
 
       return `
-        <article class="important-note-card ${n.is_favorite ? 'is-favorite' : ''}" id="nota-imp-card-${n.id}">
-          <div class="important-note-head">
-            <div class="important-note-title-wrap">
-              <h4 class="important-note-title">${escapeHtml(n.titulo || 'Nota importante')}</h4>
-              <span class="cell-sub">Por <strong>${escapeHtml(n.autor_nombre)}</strong> · ${escapeHtml(formatDateTime(n.created_at))}</span>
-            </div>
+        <tr id="nota-imp-row-${n.id}" class="${rowClasses}">
+          <td class="col-ni-fav-cell">
+            <button
+              type="button"
+              class="btn-fav-star ${n.is_favorite ? 'active' : ''}"
+              data-action="toggle-nota-fav"
+              data-id="${n.id}"
+              title="${n.is_favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}"
+            >
+              ${n.is_favorite ? '&#9733;' : '&#9734;'}${n.total_favoritos > 0 ? ` ${n.total_favoritos}` : ''}
+            </button>
+          </td>
+          <td>
+            <span class="cell-title">${escapeHtml(formatDateTime(n.created_at))}</span>
+            <span class="cell-sub">Act. ${escapeHtml(formatDateTime(n.updated_at || n.created_at))}</span>
+          </td>
+          <td>
+            <button type="button" class="entrega-msg-link" data-action="view-nota-imp" data-id="${n.id}">
+              <span class="cell-title">${escapeHtml(n.titulo || preview || 'Nota importante')}</span>
+              ${n.titulo ? `<span class="cell-sub">${escapeHtml(preview)}</span>` : ''}
+              <span class="cell-sub">
+                ${replies.length} respuesta(s)${
+                  lastReply
+                    ? ` · Última de ${escapeHtml(lastReply.autor_nombre)}`
+                    : ''
+                }
+              </span>
+            </button>
+          </td>
+          <td>
+            <span class="cell-title">${escapeHtml(n.autor_nombre || 'Sistema')}</span>
+          </td>
+          <td>
+            ${renderBadge(isClosed ? 'cerrada' : 'abierta')}
+            ${
+              isClosed
+                ? `<span class="cell-sub">Por ${escapeHtml(n.closed_by_nombre || 'Sistema')}</span>
+                   <span class="cell-sub">${escapeHtml(formatDateTime(n.closed_at || n.updated_at))}</span>`
+                : ''
+            }
+          </td>
+          <td class="col-actions">
             <div class="row-actions">
-              <button
-                type="button"
-                class="btn-fav-star ${n.is_favorite ? 'active' : ''}"
-                data-action="toggle-nota-fav"
-                data-id="${n.id}"
-                title="${n.is_favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}"
-              >
-                ${n.is_favorite ? '&#9733;' : '&#9734;'}${n.total_favoritos > 0 ? ` ${n.total_favoritos}` : ''}
+              <button type="button" class="btn btn-secondary btn-xs" data-action="view-nota-imp" data-id="${n.id}">
+                Ver (${replies.length})
               </button>
+              ${
+                isClosed
+                  ? `<button type="button" class="btn btn-secondary btn-xs" data-action="reopen-nota-imp" data-id="${n.id}" title="Reabrir nota">Reabrir</button>`
+                  : `<button type="button" class="btn btn-success btn-xs" data-action="close-nota-imp" data-id="${n.id}" title="Marcar nota como cerrada">Cerrar</button>`
+              }
               ${
                 canDelete
                   ? `<button type="button" class="btn btn-danger btn-xs" data-action="delete-nota-imp" data-id="${n.id}" title="Eliminar nota">Eliminar</button>`
                   : ''
               }
             </div>
-          </div>
-
-          <div class="important-note-body">${escapeHtml(n.contenido)}</div>
-
-          <div class="thread-box">
-            <div class="thread-heading">Conversación (${replies.length})</div>
-            ${repliesHtml}
-            <form class="thread-reply-form" data-nota-reply-id="${n.id}">
-              <input
-                type="text"
-                name="contenido"
-                required
-                placeholder="Escribe una nota en esta conversación..."
-              />
-              <button type="submit" class="btn btn-secondary btn-xs">Responder</button>
-            </form>
-          </div>
-        </article>
+          </td>
+        </tr>
       `;
     })
     .join('');
+}
+
+export function renderNotasImportantes() {
+  const tbody = document.getElementById('notas-importantes-tbody');
+  const countLabel = document.getElementById('notas-imp-count-label');
+  if (!tbody) return;
+
+  const onlyFavs = Boolean(state.filters.notasImportantes.favoritos);
+  const sortMode = state.filters.notasImportantes.sort || 'updated';
+  document.querySelectorAll('[data-notas-fav]').forEach((btn) => {
+    btn.classList.toggle('active', (btn.dataset.notasFav === 'true') === onlyFavs);
+  });
+  const sortSelect = document.getElementById('filter-notas-imp-sort');
+  if (sortSelect && sortSelect.value !== sortMode) {
+    sortSelect.value = sortMode;
+  }
+
+  const rows = state.notasImportantes || [];
+  if (countLabel) {
+    const orderText =
+      sortMode === 'created'
+        ? 'ordenadas por fecha de creación'
+        : 'ordenadas por fecha de actualización y creación';
+    countLabel.textContent = `${rows.length} nota(s) ${onlyFavs ? 'en favoritos' : 'publicadas'} · ${orderText}`;
+  }
+
+  tbody.innerHTML = buildNotasImportantesRowsHtml(
+    rows,
+    onlyFavs
+      ? 'No tienes notas marcadas como favoritas todavía.'
+      : 'Aún no hay notas importantes publicadas. Usa "+ Nueva Nota Importante" para iniciar una conversación.'
+  );
+}
+
+export function renderEquipoNotasModal({ tbodyOnly = false } = {}) {
+  const equipo = state.equipoNotas.equipo;
+  if (!equipo) return;
+
+  const { favoritos, search, sort } = state.equipoNotas.filters;
+  const rows = state.equipoNotas.items || [];
+  const showForm = Boolean(state.equipoNotas.showNewForm);
+
+  const rowsHtml = buildNotasImportantesRowsHtml(
+    rows,
+    favoritos
+      ? 'No tienes notas marcadas como favoritas para este equipo.'
+      : 'Aún no hay apuntes registrados para este equipo. Usa "+ Nueva Nota" para dejar el primero.'
+  );
+
+  if (tbodyOnly) {
+    const tbody = document.getElementById('equipo-notas-tbody');
+    if (tbody) {
+      tbody.innerHTML = rowsHtml;
+      const subtitleEl = document.getElementById('modal-subtitle');
+      if (subtitleEl) {
+        subtitleEl.textContent = `${rows.length} apunte(s) registrado(s) · Todos los operadores pueden publicar notas, conversar, marcar favoritos y cerrar`;
+      }
+      return;
+    }
+  }
+
+  const newFormHtml = showForm
+    ? `
+      <form id="nota-equipo-form" class="panel form-stack equipo-nota-new-form" data-equipo-id="${equipo.id}">
+        <div class="panel-header" style="padding: 0 0 10px; border-bottom: 1px solid var(--steel-200); margin-bottom: 4px;">
+          <h3 style="margin: 0; font-size: 0.94rem;">Nuevo Apunte para ${escapeHtml(equipo.codigo)}</h3>
+          <button type="button" class="btn btn-ghost btn-xs" data-action="toggle-new-equipo-nota">Cancelar</button>
+        </div>
+        <div class="field">
+          <label for="nota-eq-titulo">Título / Tema (opcional)</label>
+          <input id="nota-eq-titulo" name="titulo" placeholder="Ej. Presión recomendada, detalle de válvula, repuesto..." />
+        </div>
+        <div class="field">
+          <label for="nota-eq-contenido">Nota importante del equipo *</label>
+          <textarea id="nota-eq-contenido" name="contenido" required rows="3" placeholder="Escribe un apunte importante sobre este equipo para todos los operadores..."></textarea>
+        </div>
+        <div id="modal-form-error" class="form-error hidden"></div>
+        <div class="form-actions" style="margin-top: 2px;">
+          <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-new-equipo-nota">Cancelar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Publicar nota</button>
+        </div>
+      </form>
+    `
+    : '';
+
+  const bodyHtml = `
+    <div class="toolbar notas-imp-toolbar" style="margin-bottom: 12px;">
+      <div class="stats-filter-pills">
+        <button type="button" class="filter-pill-btn ${!favoritos ? 'active' : ''}" data-eq-notas-fav="false">
+          Todas
+        </button>
+        <button type="button" class="filter-pill-btn ${favoritos ? 'active' : ''}" data-eq-notas-fav="true">
+          &#9733; Favoritos
+        </button>
+      </div>
+      <div class="filters-row" style="flex: 1 1 320px; max-width: 540px;">
+        <select id="filter-eq-notas-sort" class="input-control" aria-label="Ordenar notas del equipo">
+          <option value="updated" ${sort !== 'created' ? 'selected' : ''}>Orden: Última actualización</option>
+          <option value="created" ${sort === 'created' ? 'selected' : ''}>Orden: Fecha de creación</option>
+        </select>
+        <input
+          type="search"
+          id="filter-eq-notas-search"
+          class="input-control"
+          value="${escapeHtml(search || '')}"
+          placeholder="Buscar en apuntes y respuestas..."
+        />
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-action="toggle-new-equipo-nota">
+          ${showForm ? 'Ocultar formulario' : '+ Nueva Nota'}
+        </button>
+      </div>
+    </div>
+
+    ${newFormHtml}
+
+    <article class="panel">
+      <div class="table-wrap table-wrap-noflow">
+        <table class="data-table notas-imp-table">
+          <thead>
+            <tr>
+              <th class="col-ni-fav" title="Favorito">&#9733;</th>
+              <th class="col-ni-fecha">Creación / Act.</th>
+              <th class="col-ni-nota">Apunte del Equipo</th>
+              <th class="col-ni-autor">Publicado por</th>
+              <th class="col-ni-estado">Estado</th>
+              <th class="col-actions col-ni-actions">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="equipo-notas-tbody">${rowsHtml}</tbody>
+        </table>
+      </div>
+    </article>
+  `;
+
+  openModal({
+    title: `Notas del Equipo — ${equipo.codigo} · ${equipo.nombre}`,
+    subtitle: `${rows.length} apunte(s) registrado(s) · Todos los operadores pueden publicar notas, conversar, marcar favoritos y cerrar`,
+    bodyHtml,
+    extraLarge: true
+  });
+}
+
+export function renderNotaImportanteDetailModal(nota) {
+  if (!nota) return;
+  state.selectedNotaImportante = nota;
+
+  const replies = Array.isArray(nota.respuestas) ? nota.respuestas : [];
+  const admin = isAdmin();
+  const canDelete = admin || nota.created_by === state.user?.id;
+  const isClosed = nota.estado === 'cerrada';
+  const equipoBackHtml = nota.equipo_id
+    ? `
+      <div style="margin-bottom: 14px;">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-action="back-to-equipo-notas"
+          data-id="${nota.equipo_id}"
+        >
+          &larr; Volver a notas de ${escapeHtml(nota.equipo_codigo || state.equipoNotas.equipo?.codigo || 'este equipo')}
+        </button>
+      </div>
+    `
+    : '';
+
+  const repliesHtml =
+    replies.length > 0
+      ? replies
+          .map(
+            (r) => `
+              <div class="note-item">
+                <div class="note-header">
+                  <strong>${escapeHtml(r.autor_nombre)}</strong>
+                  <span>${escapeHtml(formatDateTime(r.created_at))}</span>
+                </div>
+                <div style="white-space: pre-wrap;">${escapeHtml(r.contenido)}</div>
+              </div>
+            `
+          )
+          .join('')
+      : '<div class="empty-state">Sin respuestas aún. Sé el primero en comentar en esta conversación.</div>';
+
+  const bodyHtml = `
+    ${equipoBackHtml}
+    <div class="detail-meta-grid">
+      <div class="detail-meta-item">
+        <span>Estado</span>
+        <strong>
+          ${renderBadge(isClosed ? 'cerrada' : 'abierta')}
+          ${
+            isClosed
+              ? `<span class="cell-sub">Cerrada por <strong>${escapeHtml(nota.closed_by_nombre || 'Sistema')}</strong> · ${escapeHtml(formatDateTime(nota.closed_at || nota.updated_at))}</span>`
+              : ''
+          }
+        </strong>
+      </div>
+      <div class="detail-meta-item">
+        <span>Publicado por</span>
+        <strong>${escapeHtml(nota.autor_nombre || 'Sistema')}</strong>
+      </div>
+      <div class="detail-meta-item">
+        <span>Fecha de Creación</span>
+        <strong>${escapeHtml(formatDateTime(nota.created_at))} hrs</strong>
+      </div>
+      <div class="detail-meta-item">
+        <span>Última Actualización</span>
+        <strong>${escapeHtml(formatDateTime(nota.updated_at || nota.created_at))} hrs</strong>
+      </div>
+      <div class="detail-meta-item">
+        <span>Favorito</span>
+        <strong>
+          <button
+            type="button"
+            class="btn-fav-star ${nota.is_favorite ? 'active' : ''}"
+            data-action="toggle-nota-fav"
+            data-id="${nota.id}"
+            title="${nota.is_favorite ? 'Quitar de favoritos' : 'Agregar a favoritos'}"
+          >
+            ${nota.is_favorite ? '&#9733; En favoritos' : '&#9734; Marcar favorito'}${nota.total_favoritos > 0 ? ` (${nota.total_favoritos})` : ''}
+          </button>
+        </strong>
+      </div>
+      <div class="detail-meta-item">
+        <span>Conversación</span>
+        <strong>${replies.length} respuesta(s)</strong>
+      </div>
+    </div>
+
+    <div class="panel" style="padding: 12px 14px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+      <div>
+        ${
+          isClosed
+            ? `<strong>Nota cerrada</strong> <span class="cell-sub">Cerrada por ${escapeHtml(nota.closed_by_nombre || 'Sistema')} el ${escapeHtml(formatDateTime(nota.closed_at || nota.updated_at))} hrs.</span>`
+            : `<strong>Nota abierta</strong> <span class="cell-sub">Al cerrar quedará registrado tu nombre y la fecha/hora de cierre.</span>`
+        }
+      </div>
+      <div>
+        ${
+          isClosed
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-action="reopen-nota-imp" data-id="${nota.id}">Reabrir nota</button>`
+            : `<button type="button" class="btn btn-success btn-sm" data-action="close-nota-imp" data-id="${nota.id}">Cerrar nota</button>`
+        }
+      </div>
+    </div>
+
+    <h4 class="sub-section-title">${nota.equipo_id ? 'Apunte del Equipo' : 'Nota Importante'}</h4>
+    <div class="detail-description">${escapeHtml(nota.contenido)}</div>
+
+    <div>
+      <h4 class="sub-section-title">Conversación (${replies.length})</h4>
+      <div class="notes-list">${repliesHtml}</div>
+      <form class="form-stack" data-nota-reply-id="${nota.id}">
+        <div class="field">
+          <label for="nota-imp-reply-content">Agregar nota a esta conversación (quedará registrada a tu nombre)</label>
+          <textarea
+            id="nota-imp-reply-content"
+            name="contenido"
+            required
+            rows="3"
+            placeholder="Escribe tu respuesta o comentario para el equipo..."
+          ></textarea>
+        </div>
+        <div class="form-actions" style="justify-content: space-between; margin-top: 6px;">
+          ${
+            canDelete
+              ? `<button type="button" class="btn btn-danger btn-sm" data-action="delete-nota-imp" data-id="${nota.id}">Eliminar nota</button>`
+              : '<span></span>'
+          }
+          <button type="submit" class="btn btn-primary btn-sm">Responder en conversación</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  const equipoLabel = nota.equipo_id
+    ? `${nota.equipo_codigo || state.equipoNotas.equipo?.codigo || 'Equipo'} · `
+    : '';
+
+  openModal({
+    title: `${equipoLabel}${nota.titulo || (nota.equipo_id ? 'Apunte del Equipo' : 'Nota Importante del Equipo')}`,
+    subtitle: `Publicada el ${formatDateOnly(nota.created_at)} a las ${formatTimeOnly(nota.created_at)} hrs por ${nota.autor_nombre || 'Sistema'}`,
+    bodyHtml,
+    large: true
+  });
 }
 
 export function renderNotaImportanteFormModal() {
@@ -2076,17 +2379,17 @@ export function renderEntregaFormModal() {
         <div class="field">
           <label>Turno *</label>
           <div class="radio-group">
-            <label class="radio-pill">
-              <input type="radio" name="turno" value="8001" ${defaultTurno === '8001' ? 'checked' : ''} />
-              8001 — Noche
-            </label>
-            <label class="radio-pill">
+            <label class="radio-pill radio-pill-turno-8002">
               <input type="radio" name="turno" value="8002" ${defaultTurno === '8002' ? 'checked' : ''} />
               8002 — Mañana
             </label>
-            <label class="radio-pill">
+            <label class="radio-pill radio-pill-turno-8003">
               <input type="radio" name="turno" value="8003" ${defaultTurno === '8003' ? 'checked' : ''} />
               8003 — Tarde
+            </label>
+            <label class="radio-pill radio-pill-turno-8001">
+              <input type="radio" name="turno" value="8001" ${defaultTurno === '8001' ? 'checked' : ''} />
+              8001 — Noche
             </label>
           </div>
         </div>
@@ -2257,6 +2560,7 @@ export function renderUpdatesFeed() {
           class="update-item type-${escapeHtml(item.entity_type)}"
           data-update-type="${escapeHtml(item.entity_type)}"
           data-update-id="${item.entity_id}"
+          data-update-code="${escapeHtml(item.code || '')}"
         >
           <div class="alert-head">
             <span class="code-tag">${escapeHtml(item.code)}</span>
@@ -2507,5 +2811,7 @@ export default {
   renderRegistroDetailModal,
   renderEntregaFormModal,
   renderEntregaDetailModal,
-  renderNotaImportanteFormModal
+  renderNotaImportanteFormModal,
+  renderNotaImportanteDetailModal,
+  renderEquipoNotasModal
 };

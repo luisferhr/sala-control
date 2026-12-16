@@ -30,6 +30,11 @@ router.post(
   requireRole('admin', 'operator'),
   entregaTurnoController.toggleFavoritoNotaImportante
 );
+router.patch(
+  '/notas-importantes/:notaId/estado',
+  requireRole('admin', 'operator'),
+  entregaTurnoController.updateEstadoNotaImportante
+);
 router.delete(
   '/notas-importantes/:notaId',
   requireRole('admin', 'operator'),

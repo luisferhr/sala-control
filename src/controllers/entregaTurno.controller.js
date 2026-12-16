@@ -246,10 +246,16 @@ export async function listNotasImportantes(req, res, next) {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const onlyFavorites = req.query.favoritos === 'true';
+    const sortBy = req.query.sort === 'created' ? 'created' : 'updated';
+    const equipoId = req.query.equipo_id
+      ? parsePositiveId(req.query.equipo_id, 'ID de equipo')
+      : null;
     const data = await entregaTurnoModel.listNotasImportantes({
       userId: req.user.id,
       onlyFavorites,
-      search
+      search,
+      sortBy,
+      equipoId
     });
     return res.status(200).json({ data });
   } catch (error) {
@@ -259,15 +265,21 @@ export async function listNotasImportantes(req, res, next) {
 
 export async function createNotaImportante(req, res, next) {
   try {
-    const { titulo = null, contenido } = req.body || {};
+    const { titulo = null, contenido, equipo_id = null } = req.body || {};
     if (!contenido || String(contenido).trim().length < 2) {
       throw new AppError('El contenido de la nota es obligatorio.', 400, 'VALIDATION_ERROR');
     }
 
+    const equipoId =
+      equipo_id !== null && equipo_id !== undefined && String(equipo_id).trim() !== ''
+        ? parsePositiveId(equipo_id, 'ID de equipo')
+        : null;
+
     const created = await entregaTurnoModel.createNotaImportante(
       {
         titulo: titulo ? String(titulo) : null,
-        contenido: String(contenido)
+        contenido: String(contenido),
+        equipoId
       },
       req.user
     );
@@ -294,6 +306,25 @@ export async function addRespuestaNotaImportante(req, res, next) {
       throw new AppError('Nota importante no encontrada.', 404, 'NOT_FOUND');
     }
     return res.status(201).json({ data: created });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function updateEstadoNotaImportante(req, res, next) {
+  try {
+    const notaId = parsePositiveId(req.params.notaId, 'ID de nota importante');
+    const cleanEstado = String(req.body?.estado || '').trim().toLowerCase();
+    if (!['abierta', 'cerrada'].includes(cleanEstado)) {
+      throw new AppError('Estado inválido (abierta o cerrada).', 400, 'VALIDATION_ERROR');
+    }
+
+    const updated = await entregaTurnoModel.updateEstadoNotaImportante(notaId, cleanEstado, req.user);
+    if (!updated) {
+      throw new AppError('Nota importante no encontrada.', 404, 'NOT_FOUND');
+    }
+
+    return res.status(200).json({ data: updated });
   } catch (error) {
     return next(error);
   }
@@ -351,6 +382,7 @@ export default {
   deleteTeamMessage,
   listNotasImportantes,
   createNotaImportante,
+  updateEstadoNotaImportante,
   addRespuestaNotaImportante,
   toggleFavoritoNotaImportante,
   deleteNotaImportante

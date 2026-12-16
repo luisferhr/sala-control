@@ -280,30 +280,48 @@ export async function getRecentUpdates(limit = 30) {
 
        SELECT
          'nota-imp-' || ni.id AS uid,
-         'nota_importante' AS entity_type,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'equipo_nota' ELSE 'nota_importante' END AS entity_type,
          ni.id AS entity_id,
-         'NOTA' AS code,
-         'Nota importante publicada' AS action_label,
+         COALESCE(eq.codigo, 'NOTA') AS code,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'Nota en equipo' ELSE 'Nota importante publicada' END AS action_label,
          COALESCE(ni.titulo, LEFT(ni.contenido, 80)) AS title,
          LEFT(ni.contenido, 140) AS detail,
          ni.autor_nombre AS actor,
          ni.created_at AS created_at
        FROM notas_importantes ni
+       LEFT JOIN equipos eq ON eq.id = ni.equipo_id
 
        UNION ALL
 
        SELECT
          'nota-imp-resp-' || nr.id AS uid,
-         'nota_importante' AS entity_type,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'equipo_nota' ELSE 'nota_importante' END AS entity_type,
          ni.id AS entity_id,
-         'NOTA' AS code,
-         'Respuesta en nota importante' AS action_label,
+         COALESCE(eq.codigo, 'NOTA') AS code,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'Respuesta en nota de equipo' ELSE 'Respuesta en nota importante' END AS action_label,
          COALESCE(ni.titulo, LEFT(ni.contenido, 80)) AS title,
          LEFT(nr.contenido, 140) AS detail,
          nr.autor_nombre AS actor,
          nr.created_at AS created_at
        FROM notas_importantes_respuestas nr
        INNER JOIN notas_importantes ni ON ni.id = nr.nota_id
+       LEFT JOIN equipos eq ON eq.id = ni.equipo_id
+
+       UNION ALL
+
+       SELECT
+         'nota-imp-close-' || ni.id AS uid,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'equipo_nota' ELSE 'nota_importante' END AS entity_type,
+         ni.id AS entity_id,
+         COALESCE(eq.codigo, 'NOTA') AS code,
+         CASE WHEN ni.equipo_id IS NOT NULL THEN 'Nota de equipo cerrada' ELSE 'Nota importante cerrada' END AS action_label,
+         COALESCE(ni.titulo, LEFT(ni.contenido, 80)) AS title,
+         'Cerrada por ' || COALESCE(ni.closed_by_nombre, 'Sistema') AS detail,
+         COALESCE(ni.closed_by_nombre, 'Sistema') AS actor,
+         ni.closed_at AS created_at
+       FROM notas_importantes ni
+       LEFT JOIN equipos eq ON eq.id = ni.equipo_id
+       WHERE ni.estado = 'cerrada' AND ni.closed_at IS NOT NULL
      ) feed
      ORDER BY created_at DESC
      LIMIT $1`,
@@ -353,9 +371,22 @@ export async function deleteTeamMessage(id) {
 /* ============================================================================
    Notas Importantes (con hilo de conversación y favoritos por usuario)
    ============================================================================ */
-export async function listNotasImportantes({ userId, onlyFavorites = false, search = '' } = {}) {
+export async function listNotasImportantes({
+  userId,
+  onlyFavorites = false,
+  search = '',
+  sortBy = 'updated',
+  equipoId = null
+} = {}) {
   const params = [userId || 0];
   const conditions = [];
+
+  if (equipoId) {
+    params.push(equipoId);
+    conditions.push(`ni.equipo_id = $${params.length}`);
+  } else {
+    conditions.push('ni.equipo_id IS NULL');
+  }
 
   if (onlyFavorites) {
     conditions.push('f_me.user_id IS NOT NULL');
@@ -365,25 +396,37 @@ export async function listNotasImportantes({ userId, onlyFavorites = false, sear
     params.push(`%${search.trim()}%`);
     const p = `$${params.length}`;
     conditions.push(
-      `(COALESCE(ni.titulo, '') ILIKE ${p} OR ni.contenido ILIKE ${p} OR ni.autor_nombre ILIKE ${p} OR EXISTS (SELECT 1 FROM notas_importantes_respuestas r WHERE r.nota_id = ni.id AND (r.contenido ILIKE ${p} OR r.autor_nombre ILIKE ${p})))`
+      `(COALESCE(ni.titulo, '') ILIKE ${p} OR ni.contenido ILIKE ${p} OR ni.autor_nombre ILIKE ${p} OR COALESCE(ni.closed_by_nombre, '') ILIKE ${p} OR EXISTS (SELECT 1 FROM notas_importantes_respuestas r WHERE r.nota_id = ni.id AND (r.contenido ILIKE ${p} OR r.autor_nombre ILIKE ${p})))`
     );
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const orderClause =
+    sortBy === 'created'
+      ? 'ORDER BY ni.created_at DESC, ni.updated_at DESC, ni.id DESC'
+      : 'ORDER BY ni.updated_at DESC, ni.created_at DESC, ni.id DESC';
 
   const { rows } = await query(
     `SELECT
        ni.id,
+       ni.equipo_id,
+       eq.codigo AS equipo_codigo,
+       eq.nombre AS equipo_nombre,
        ni.titulo,
        ni.contenido,
+       ni.estado,
        ni.created_by,
        ni.autor_nombre,
+       ni.closed_by,
+       ni.closed_by_nombre,
+       ni.closed_at,
        ni.created_at,
        ni.updated_at,
        (f_me.user_id IS NOT NULL) AS is_favorite,
        COALESCE(fc.total_favoritos, 0)::int AS total_favoritos,
        COALESCE(rc.total_respuestas, 0)::int AS total_respuestas
      FROM notas_importantes ni
+     LEFT JOIN equipos eq ON eq.id = ni.equipo_id
      LEFT JOIN notas_importantes_favoritos f_me
        ON f_me.nota_id = ni.id AND f_me.user_id = $1
      LEFT JOIN (
@@ -397,7 +440,7 @@ export async function listNotasImportantes({ userId, onlyFavorites = false, sear
        GROUP BY nota_id
      ) rc ON rc.nota_id = ni.id
      ${whereClause}
-     ORDER BY (f_me.user_id IS NOT NULL) DESC, ni.updated_at DESC, ni.id DESC`,
+     ${orderClause}`,
     params
   );
 
@@ -430,21 +473,31 @@ export async function listNotasImportantes({ userId, onlyFavorites = false, sear
 
 export async function findNotaImportanteById(id) {
   const { rows } = await query(
-    `SELECT id, titulo, contenido, created_by, autor_nombre, created_at, updated_at
-     FROM notas_importantes
-     WHERE id = $1`,
+    `SELECT ni.id, ni.equipo_id, eq.codigo AS equipo_codigo, eq.nombre AS equipo_nombre,
+            ni.titulo, ni.contenido, ni.estado, ni.created_by, ni.autor_nombre,
+            ni.closed_by, ni.closed_by_nombre, ni.closed_at, ni.created_at, ni.updated_at
+     FROM notas_importantes ni
+     LEFT JOIN equipos eq ON eq.id = ni.equipo_id
+     WHERE ni.id = $1`,
     [id]
   );
   return rows[0] || null;
 }
 
-export async function createNotaImportante({ titulo = null, contenido }, actor) {
+export async function createNotaImportante({ titulo = null, contenido, equipoId = null }, actor) {
   const autorNombre = actor?.full_name || actor?.username || 'Sistema';
   const { rows } = await query(
-    `INSERT INTO notas_importantes (titulo, contenido, created_by, autor_nombre, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, NOW(), NOW())
-     RETURNING id, titulo, contenido, created_by, autor_nombre, created_at, updated_at`,
-    [titulo && titulo.trim() ? titulo.trim() : null, contenido.trim(), actor?.id || null, autorNombre]
+    `INSERT INTO notas_importantes (equipo_id, titulo, contenido, estado, created_by, autor_nombre, created_at, updated_at)
+     VALUES ($1, $2, $3, 'abierta', $4, $5, NOW(), NOW())
+     RETURNING id, equipo_id, titulo, contenido, estado, created_by, autor_nombre,
+               closed_by, closed_by_nombre, closed_at, created_at, updated_at`,
+    [
+      equipoId || null,
+      titulo && titulo.trim() ? titulo.trim() : null,
+      contenido.trim(),
+      actor?.id || null,
+      autorNombre
+    ]
   );
 
   return {
@@ -454,6 +507,39 @@ export async function createNotaImportante({ titulo = null, contenido }, actor) 
     total_respuestas: 0,
     respuestas: []
   };
+}
+
+export async function updateEstadoNotaImportante(notaId, estado, actor) {
+  const actorNombre = actor?.full_name || actor?.username || 'Sistema';
+  if (estado === 'cerrada') {
+    const { rows } = await query(
+      `UPDATE notas_importantes
+       SET estado = 'cerrada',
+           closed_by = $2,
+           closed_by_nombre = $3,
+           closed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, equipo_id, titulo, contenido, estado, created_by, autor_nombre,
+                 closed_by, closed_by_nombre, closed_at, created_at, updated_at`,
+      [notaId, actor?.id || null, actorNombre]
+    );
+    return rows[0] || null;
+  }
+
+  const { rows } = await query(
+    `UPDATE notas_importantes
+     SET estado = 'abierta',
+         closed_by = NULL,
+         closed_by_nombre = NULL,
+         closed_at = NULL,
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING id, equipo_id, titulo, contenido, estado, created_by, autor_nombre,
+               closed_by, closed_by_nombre, closed_at, created_at, updated_at`,
+    [notaId]
+  );
+  return rows[0] || null;
 }
 
 export async function addRespuestaNotaImportante(notaId, { contenido }, actor) {
@@ -535,6 +621,7 @@ export default {
   listNotasImportantes,
   findNotaImportanteById,
   createNotaImportante,
+  updateEstadoNotaImportante,
   addRespuestaNotaImportante,
   toggleFavoritoNotaImportante,
   deleteNotaImportante

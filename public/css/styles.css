@@ -676,6 +676,15 @@ code,
   background: #b91c1c;
 }
 
+.btn-success {
+  background: var(--emerald-600);
+  color: #ffffff;
+}
+
+.btn-success:hover {
+  background: #047857;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--steel-700);
@@ -764,20 +773,23 @@ code,
   display: block;
 }
 
-/* Badges de turnos (8001 Noche, 8002 Mañana, 8003 Tarde) */
+/* Badges de turnos (8002 Mañana = verde, 8003 Tarde = amarillo, 8001 Noche = azul) */
 .badge-turno-8001 {
-  background: #1e293b;
-  color: #f8fafc;
+  background: #dbeafe;
+  color: #1e40af;
+  border: 1px solid #93c5fd;
 }
 
 .badge-turno-8002 {
-  background: #fef3c7;
-  color: #92400e;
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
 }
 
 .badge-turno-8003 {
-  background: #ffedd5;
-  color: #9a3412;
+  background: #fef08a;
+  color: #854d0e;
+  border: 1px solid #facc15;
 }
 
 /* Tabla compacta de Entregas de Turno */
@@ -794,23 +806,43 @@ code,
 }
 
 .entregas-table .col-ent-fecha {
-  width: 13%;
+  width: 11%;
 }
 .entregas-table .col-ent-turno {
-  width: 12%;
+  width: 13%;
 }
 .entregas-table .col-ent-msg {
-  width: 33%;
+  width: 31%;
 }
 .entregas-table .col-ent-autor {
   width: 15%;
 }
 .entregas-table .col-ent-estado {
-  width: 14%;
-}
-.entregas-table .col-ent-actions {
   width: 13%;
+}
+.entregas-table .col-ent-actions,
+.entregas-table .col-actions {
+  width: 17%;
   white-space: normal;
+}
+
+.entregas-table .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.entregas-table .btn-xs {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.entregas-table .badge {
+  white-space: nowrap;
 }
 
 .status-inline-select {
@@ -903,6 +935,81 @@ code,
 
 .notas-imp-toolbar {
   margin-bottom: 14px;
+}
+
+/* Tabla de Notas Importantes */
+.notas-imp-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.83rem;
+}
+
+.notas-imp-table th,
+.notas-imp-table td {
+  padding: 10px 9px;
+  overflow-wrap: anywhere;
+}
+
+.notas-imp-table .col-ni-fav {
+  width: 6%;
+  text-align: center;
+}
+
+.notas-imp-table .col-ni-fav-cell {
+  text-align: center;
+}
+
+.notas-imp-table .col-ni-fecha {
+  width: 15%;
+}
+
+.notas-imp-table .col-ni-nota {
+  width: 34%;
+}
+
+.notas-imp-table .col-ni-autor {
+  width: 13%;
+}
+
+.notas-imp-table .col-ni-estado {
+  width: 14%;
+}
+
+.notas-imp-table .col-ni-actions,
+.notas-imp-table .col-actions {
+  width: 18%;
+  white-space: normal;
+}
+
+.notas-imp-table tr.row-closed-note td {
+  background: #f8fafc;
+}
+
+.notas-imp-table tr.row-closed-note.row-favorite td {
+  background: #fefce8;
+}
+
+.notas-imp-table .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.notas-imp-table .btn-xs {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.notas-imp-table tr.row-favorite td {
+  background: #fffbeb;
+}
+
+.notas-imp-table tr.row-favorite:hover td {
+  background: #fef3c7;
 }
 
 .important-notes-grid {
@@ -1594,6 +1701,24 @@ code,
   border-color: #fca5a5;
   background: #fef2f2;
   color: #991b1b;
+}
+
+.radio-pill-turno-8001 {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.radio-pill-turno-8002 {
+  border-color: #6ee7b7;
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.radio-pill-turno-8003 {
+  border-color: #facc15;
+  background: #fef08a;
+  color: #854d0e;
 }
 
 /* Filtro de estadísticas por Tarjeta MA */
@@ -2501,6 +2626,16 @@ code,
   max-width: 860px;
 }
 
+.modal-dialog.modal-xl {
+  max-width: 1120px;
+}
+
+.equipo-nota-new-form {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-left: 4px solid var(--brand-500);
+}
+
 .modal-header {
   padding: 16px 22px;
   border-bottom: 1px solid var(--steel-200);
@@ -2886,14 +3021,21 @@ code,
   .registros-table .row-actions {
     flex-wrap: nowrap;
   }
-  .entregas-table {
+  .entregas-table,
+  .notas-imp-table {
     table-layout: auto;
     width: max-content;
     min-width: 780px;
   }
   .entregas-table th,
-  .entregas-table td {
+  .entregas-table td,
+  .notas-imp-table th,
+  .notas-imp-table td {
     width: auto !important;
+  }
+  .entregas-table .row-actions,
+  .notas-imp-table .row-actions {
+    flex-wrap: nowrap;
   }
   .modal {
     padding: 10px;

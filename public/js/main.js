@@ -95,10 +95,80 @@ async function loadEntregas() {
 async function loadNotasImportantes() {
   const res = await api.getNotasImportantes({
     favoritos: state.filters.notasImportantes.favoritos ? 'true' : '',
-    search: state.filters.notasImportantes.search
+    search: state.filters.notasImportantes.search,
+    sort: state.filters.notasImportantes.sort || 'updated'
   });
   state.notasImportantes = res.data || [];
   ui.renderNotasImportantes();
+}
+
+function findEquipoMetaById(equipoId) {
+  const idStr = String(equipoId);
+  if (state.selectedEquipo && String(state.selectedEquipo.id) === idStr) {
+    return state.selectedEquipo;
+  }
+  const fromSala = (state.selectedSala?.equipos || []).find((e) => String(e.id) === idStr);
+  if (fromSala) return fromSala;
+  return (state.allEquipos || []).find((e) => String(e.id) === idStr) || null;
+}
+
+async function syncEquipoNotasCountInViews(equipoId) {
+  const idStr = String(equipoId);
+  const allRes = await api.getNotasImportantes({ equipo_id: equipoId });
+  const total = (allRes.data || []).length;
+
+  const eqInAll = (state.allEquipos || []).find((e) => String(e.id) === idStr);
+  if (eqInAll) eqInAll.total_notas_equipo = total;
+
+  if (state.selectedSala && Array.isArray(state.selectedSala.equipos)) {
+    const eqInSala = state.selectedSala.equipos.find((e) => String(e.id) === idStr);
+    if (eqInSala) {
+      eqInSala.total_notas_equipo = total;
+      if (state.activeView === 'sala-detail') {
+        ui.renderSalaDetailView(state.selectedSala);
+      }
+    }
+  }
+
+  if (state.selectedEquipo && String(state.selectedEquipo.id) === idStr) {
+    state.selectedEquipo.total_notas_equipo = total;
+    if (state.activeView === 'equipo-detail') {
+      ui.renderEquipoDetailView(state.selectedEquipo);
+    }
+  }
+}
+
+async function loadEquipoNotas(equipoId, { renderListModal = true, tbodyOnly = false } = {}) {
+  let equipo = findEquipoMetaById(equipoId);
+  if (!equipo) {
+    const eqRes = await api.getEquipo(equipoId);
+    equipo = eqRes.data;
+  }
+  state.equipoNotas.equipo = equipo;
+  const res = await api.getNotasImportantes({
+    equipo_id: equipo.id,
+    favoritos: state.equipoNotas.filters.favoritos ? 'true' : '',
+    search: state.equipoNotas.filters.search || '',
+    sort: state.equipoNotas.filters.sort || 'updated'
+  });
+  state.equipoNotas.items = res.data || [];
+  if (renderListModal) {
+    state.selectedNotaImportante = null;
+    ui.renderEquipoNotasModal({ tbodyOnly });
+  }
+  return state.equipoNotas.items;
+}
+
+async function openEquipoNotasModal(equipoId, { resetFilters = true } = {}) {
+  if (resetFilters) {
+    state.equipoNotas.filters = { favoritos: false, search: '', sort: 'updated' };
+    state.equipoNotas.showNewForm = false;
+  }
+  try {
+    await loadEquipoNotas(equipoId, { renderListModal: true });
+  } catch (error) {
+    ui.showToast(error.message, 'error');
+  }
 }
 
 async function loadUpdates() {
@@ -577,6 +647,36 @@ async function handleModalFormSubmit(event) {
     return;
   }
 
+  if (form.id === 'nota-equipo-form') {
+    event.preventDefault();
+    const errorEl = document.getElementById('modal-form-error');
+    if (errorEl) errorEl.classList.add('hidden');
+    const equipoId = form.dataset.equipoId || state.equipoNotas.equipo?.id;
+    const fd = new FormData(form);
+    try {
+      await api.createNotaImportante({
+        equipo_id: Number(equipoId),
+        titulo: fd.get('titulo') || null,
+        contenido: fd.get('contenido')
+      });
+      state.equipoNotas.showNewForm = false;
+      await Promise.all([
+        loadEquipoNotas(equipoId, { renderListModal: true }),
+        syncEquipoNotasCountInViews(equipoId),
+        loadUpdates()
+      ]);
+      ui.showToast('Nota agregada al equipo.', 'success');
+    } catch (error) {
+      if (errorEl) {
+        errorEl.textContent = error.message;
+        errorEl.classList.remove('hidden');
+      } else {
+        ui.showToast(error.message, 'error');
+      }
+    }
+    return;
+  }
+
   if (form.id === 'nota-importante-form') {
     event.preventDefault();
     const errorEl = document.getElementById('modal-form-error');
@@ -625,10 +725,68 @@ async function handleActionClick(target) {
   const id = target.dataset.id;
   const label = target.dataset.label || id;
 
+  if (action === 'open-equipo-notas') {
+    await openEquipoNotasModal(id, { resetFilters: true });
+    return;
+  }
+
+  if (action === 'back-to-equipo-notas') {
+    await openEquipoNotasModal(id, { resetFilters: false });
+    return;
+  }
+
+  if (action === 'toggle-new-equipo-nota') {
+    state.equipoNotas.showNewForm = !state.equipoNotas.showNewForm;
+    ui.renderEquipoNotasModal();
+    if (state.equipoNotas.showNewForm) {
+      document.getElementById('nota-eq-titulo')?.focus();
+    }
+    return;
+  }
+
+  if (action === 'view-nota-imp') {
+    const found =
+      (state.equipoNotas.equipo
+        ? (state.equipoNotas.items || []).find((n) => String(n.id) === String(id))
+        : null) || (state.notasImportantes || []).find((n) => String(n.id) === String(id));
+    if (found) {
+      ui.renderNotaImportanteDetailModal(found);
+    } else {
+      ui.showToast('No se encontró la nota seleccionada.', 'error');
+    }
+    return;
+  }
+
   if (action === 'toggle-nota-fav') {
     try {
       const res = await api.toggleFavoritoNotaImportante(id);
-      await loadNotasImportantes();
+      const activeEquipoId = state.equipoNotas.equipo?.id || state.selectedNotaImportante?.equipo_id || null;
+      const isDetailOpen = Boolean(
+        state.selectedNotaImportante && String(state.selectedNotaImportante.id) === String(id)
+      );
+
+      if (activeEquipoId) {
+        await loadEquipoNotas(activeEquipoId, { renderListModal: !isDetailOpen });
+      } else {
+        await loadNotasImportantes();
+      }
+
+      if (isDetailOpen) {
+        const pool = activeEquipoId ? state.equipoNotas.items : state.notasImportantes;
+        const updated = (pool || []).find((n) => String(n.id) === String(id));
+        if (updated) {
+          ui.renderNotaImportanteDetailModal(updated);
+        } else {
+          ui.renderNotaImportanteDetailModal({
+            ...state.selectedNotaImportante,
+            is_favorite: res.data.is_favorite,
+            total_favoritos: Math.max(
+              0,
+              Number(state.selectedNotaImportante.total_favoritos || 0) + (res.data.is_favorite ? 1 : -1)
+            )
+          });
+        }
+      }
       ui.showToast(
         res.data.is_favorite ? 'Agregada a tus favoritos.' : 'Quitada de tus favoritos.',
         'info'
@@ -639,12 +797,61 @@ async function handleActionClick(target) {
     return;
   }
 
-  if (action === 'delete-nota-imp') {
-    if (!window.confirm('¿Eliminar esta nota importante y su conversación?')) return;
+  if (action === 'close-nota-imp' || action === 'reopen-nota-imp') {
+    const nuevoEstado = action === 'close-nota-imp' ? 'cerrada' : 'abierta';
     try {
+      await api.updateEstadoNotaImportante(id, { estado: nuevoEstado });
+      const activeEquipoId = state.equipoNotas.equipo?.id || state.selectedNotaImportante?.equipo_id || null;
+      const isDetailOpen = Boolean(
+        state.selectedNotaImportante && String(state.selectedNotaImportante.id) === String(id)
+      );
+
+      if (activeEquipoId) {
+        await Promise.all([
+          loadEquipoNotas(activeEquipoId, { renderListModal: !isDetailOpen }),
+          loadUpdates()
+        ]);
+      } else {
+        await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      }
+
+      if (isDetailOpen) {
+        const pool = activeEquipoId ? state.equipoNotas.items : state.notasImportantes;
+        const updated = (pool || []).find((n) => String(n.id) === String(id));
+        if (updated) {
+          ui.renderNotaImportanteDetailModal(updated);
+        }
+      }
+      ui.showToast(
+        nuevoEstado === 'cerrada'
+          ? 'Nota marcada como cerrada con tu registro.'
+          : 'Nota reabierta correctamente.',
+        'success'
+      );
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (action === 'delete-nota-imp') {
+    if (!window.confirm('¿Eliminar esta nota y su conversación?')) return;
+    try {
+      const activeEquipoId = state.equipoNotas.equipo?.id || state.selectedNotaImportante?.equipo_id || null;
       await api.deleteNotaImportante(id);
-      await Promise.all([loadNotasImportantes(), loadUpdates()]);
-      ui.showToast('Nota importante eliminada.', 'info');
+      if (activeEquipoId) {
+        await Promise.all([
+          loadEquipoNotas(activeEquipoId, { renderListModal: true }),
+          syncEquipoNotasCountInViews(activeEquipoId),
+          loadUpdates()
+        ]);
+      } else {
+        if (state.selectedNotaImportante && String(state.selectedNotaImportante.id) === String(id)) {
+          ui.closeModal();
+        }
+        await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      }
+      ui.showToast('Nota eliminada.', 'info');
     } catch (error) {
       ui.showToast(error.message, 'error');
     }
@@ -978,18 +1185,38 @@ function bindEvents() {
     debouncedNotasImp();
   });
 
-  // Envío de respuestas en hilo dentro de Notas Importantes
+  document.getElementById('filter-notas-imp-sort')?.addEventListener('change', (e) => {
+    state.filters.notasImportantes.sort = e.target.value || 'updated';
+    loadNotasImportantes().catch((err) => ui.showToast(err.message, 'error'));
+  });
+
+  // Envío de respuestas en hilo dentro de Notas Importantes y Notas de Equipo
   document.addEventListener('submit', async (event) => {
     const replyForm = event.target.closest('form[data-nota-reply-id]');
     if (!replyForm) return;
     event.preventDefault();
     const notaId = replyForm.dataset.notaReplyId;
-    const input = replyForm.querySelector('input[name="contenido"]');
+    const input = replyForm.querySelector('textarea[name="contenido"], input[name="contenido"]');
     const contenido = input?.value?.trim() || '';
     if (!contenido) return;
     try {
       await api.addRespuestaNotaImportante(notaId, { contenido });
-      await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      const activeEquipoId = state.equipoNotas.equipo?.id || state.selectedNotaImportante?.equipo_id || null;
+      if (activeEquipoId) {
+        await Promise.all([
+          loadEquipoNotas(activeEquipoId, { renderListModal: false }),
+          loadUpdates()
+        ]);
+      } else {
+        await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      }
+      if (state.selectedNotaImportante && String(state.selectedNotaImportante.id) === String(notaId)) {
+        const pool = activeEquipoId ? state.equipoNotas.items : state.notasImportantes;
+        const updated = (pool || []).find((n) => String(n.id) === String(notaId));
+        if (updated) {
+          ui.renderNotaImportanteDetailModal(updated);
+        }
+      }
       ui.showToast('Respuesta agregada a la conversación.', 'success');
     } catch (error) {
       ui.showToast(error.message, 'error');
@@ -1322,11 +1549,32 @@ function bindEvents() {
         await openRegistroDetail(entityId);
       } else if (type === 'entrega') {
         await openEntregaDetail(entityId);
+      } else if (type === 'equipo_nota') {
+        const eqCode = updateEl.dataset.updateCode || '';
+        const eq = (state.allEquipos || []).find((e) => e.codigo === eqCode);
+        if (eq) {
+          state.equipoNotas.filters = { favoritos: false, search: '', sort: 'updated' };
+          state.equipoNotas.showNewForm = false;
+          const items = await loadEquipoNotas(eq.id, { renderListModal: false });
+          const found = items.find((n) => String(n.id) === String(entityId));
+          if (found) {
+            ui.renderNotaImportanteDetailModal(found);
+          } else {
+            ui.renderEquipoNotasModal();
+          }
+        } else {
+          ui.showToast('No se encontró el equipo asociado a esta nota.', 'info');
+        }
       } else if (type === 'nota_importante') {
         ui.setActiveView('entregas');
         state.filters.notasImportantes.favoritos = false;
         await Promise.all([loadEntregas(), loadNotasImportantes()]);
-        document.getElementById(`nota-imp-card-${entityId}`)?.scrollIntoView({ behavior: 'smooth' });
+        const found = (state.notasImportantes || []).find((n) => String(n.id) === String(entityId));
+        if (found) {
+          ui.renderNotaImportanteDetailModal(found);
+        } else {
+          document.getElementById(`nota-imp-row-${entityId}`)?.scrollIntoView({ behavior: 'smooth' });
+        }
       } else if (type === 'anuncio') {
         await loadTeamMessages();
         ui.restoreTeamMessageLocally(entityId);
@@ -1346,9 +1594,42 @@ function bindEvents() {
     await handleActionClick(actionEl);
   });
 
-  // Eventos dinámicos dentro del modal (cambio de sala -> equipos; radios de aviso y tarjeta MA)
+  // Eventos dinámicos dentro del modal (cambio de sala -> equipos; radios de aviso y tarjeta MA; filtros notas de equipo)
+  const debouncedEqNotasSearch = debounce(() => {
+    const eqId = state.equipoNotas.equipo?.id;
+    if (!eqId) return;
+    loadEquipoNotas(eqId, { renderListModal: true, tbodyOnly: true }).catch((err) =>
+      ui.showToast(err.message, 'error')
+    );
+  });
+
+  document.getElementById('modal-root').addEventListener('click', (event) => {
+    const favBtn = event.target.closest('[data-eq-notas-fav]');
+    if (favBtn && state.equipoNotas.equipo) {
+      state.equipoNotas.filters.favoritos = favBtn.dataset.eqNotasFav === 'true';
+      loadEquipoNotas(state.equipoNotas.equipo.id, { renderListModal: true }).catch((err) =>
+        ui.showToast(err.message, 'error')
+      );
+    }
+  });
+
+  document.getElementById('modal-root').addEventListener('input', (event) => {
+    if (event.target.id === 'filter-eq-notas-search' && state.equipoNotas.equipo) {
+      state.equipoNotas.filters.search = event.target.value;
+      debouncedEqNotasSearch();
+    }
+  });
+
   document.getElementById('modal-root').addEventListener('change', (event) => {
     const el = event.target;
+    if (el.id === 'filter-eq-notas-sort' && state.equipoNotas.equipo) {
+      state.equipoNotas.filters.sort = el.value || 'updated';
+      loadEquipoNotas(state.equipoNotas.equipo.id, { renderListModal: true }).catch((err) =>
+        ui.showToast(err.message, 'error')
+      );
+      return;
+    }
+
     if (el.id === 'reg-sala') {
       const equipoSelect = document.getElementById('reg-equipo');
       if (equipoSelect) {

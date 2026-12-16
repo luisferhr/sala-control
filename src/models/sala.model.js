@@ -104,7 +104,8 @@ export async function findById(id) {
          e.foto_url,
          e.caracteristicas,
          e.observaciones,
-         COALESCE(r.registros_abiertos, 0)::int AS registros_abiertos
+         COALESCE(r.registros_abiertos, 0)::int AS registros_abiertos,
+         COALESCE(ne.total_notas_equipo, 0)::int AS total_notas_equipo
        FROM equipos e
        LEFT JOIN (
          SELECT
@@ -114,6 +115,12 @@ export async function findById(id) {
          WHERE equipo_id IS NOT NULL
          GROUP BY equipo_id
        ) r ON r.equipo_id = e.id
+       LEFT JOIN (
+         SELECT equipo_id, COUNT(*) AS total_notas_equipo
+         FROM notas_importantes
+         WHERE equipo_id IS NOT NULL
+         GROUP BY equipo_id
+       ) ne ON ne.equipo_id = e.id
        WHERE e.sala_id = $1
        ORDER BY e.codigo ASC`,
       [id]

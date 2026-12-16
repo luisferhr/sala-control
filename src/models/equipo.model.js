@@ -59,7 +59,8 @@ export async function findAll({
        e.observaciones,
        e.created_at,
        e.updated_at,
-       COALESCE(r.registros_abiertos, 0)::int AS registros_abiertos
+       COALESCE(r.registros_abiertos, 0)::int AS registros_abiertos,
+       COALESCE(ne.total_notas_equipo, 0)::int AS total_notas_equipo
      FROM equipos e
      INNER JOIN salas s ON s.id = e.sala_id
      LEFT JOIN (
@@ -70,6 +71,12 @@ export async function findAll({
        WHERE equipo_id IS NOT NULL
        GROUP BY equipo_id
      ) r ON r.equipo_id = e.id
+     LEFT JOIN (
+       SELECT equipo_id, COUNT(*) AS total_notas_equipo
+       FROM notas_importantes
+       WHERE equipo_id IS NOT NULL
+       GROUP BY equipo_id
+     ) ne ON ne.equipo_id = e.id
      ${whereClause}
      ORDER BY e.codigo ASC`,
     params
@@ -98,7 +105,8 @@ export async function findById(id) {
        e.caracteristicas,
        e.observaciones,
        e.created_at,
-       e.updated_at
+       e.updated_at,
+       (SELECT COUNT(*)::int FROM notas_importantes ni WHERE ni.equipo_id = e.id) AS total_notas_equipo
      FROM equipos e
      INNER JOIN salas s ON s.id = e.sala_id
      WHERE e.id = $1`,

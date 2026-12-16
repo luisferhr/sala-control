@@ -151,10 +151,15 @@ CREATE TABLE IF NOT EXISTS mensajes_equipo (
 
 CREATE TABLE IF NOT EXISTS notas_importantes (
   id SERIAL PRIMARY KEY,
+  equipo_id INTEGER REFERENCES equipos(id) ON DELETE CASCADE,
   titulo VARCHAR(180),
   contenido TEXT NOT NULL,
+  estado VARCHAR(20) NOT NULL DEFAULT 'abierta' CHECK (estado IN ('abierta', 'cerrada')),
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   autor_nombre VARCHAR(120) NOT NULL,
+  closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  closed_by_nombre VARCHAR(120),
+  closed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -186,6 +191,11 @@ ALTER TABLE registros ADD COLUMN IF NOT EXISTS numero_aviso VARCHAR(60);
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS numero_tarjeta VARCHAR(60);
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS tarjeta_color VARCHAR(10);
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS empresa_ejecutora VARCHAR(150);
+ALTER TABLE notas_importantes ADD COLUMN IF NOT EXISTS equipo_id INTEGER REFERENCES equipos(id) ON DELETE CASCADE;
+ALTER TABLE notas_importantes ADD COLUMN IF NOT EXISTS estado VARCHAR(20) NOT NULL DEFAULT 'abierta';
+ALTER TABLE notas_importantes ADD COLUMN IF NOT EXISTS closed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE notas_importantes ADD COLUMN IF NOT EXISTS closed_by_nombre VARCHAR(120);
+ALTER TABLE notas_importantes ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;
 
 DO $$
 DECLARE
@@ -330,6 +340,7 @@ CREATE INDEX IF NOT EXISTS idx_entregas_turno_turno ON entregas_turno(turno);
 CREATE INDEX IF NOT EXISTS idx_entregas_turno_estado ON entregas_turno(estado);
 CREATE INDEX IF NOT EXISTS idx_entrega_turno_notas_entrega_id ON entrega_turno_notas(entrega_id);
 CREATE INDEX IF NOT EXISTS idx_mensajes_equipo_active ON mensajes_equipo(is_active, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notas_importantes_updated ON notas_importantes(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notas_importantes_updated ON notas_importantes(updated_at DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notas_importantes_equipo ON notas_importantes(equipo_id, updated_at DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notas_importantes_resp_nota_id ON notas_importantes_respuestas(nota_id);
 CREATE INDEX IF NOT EXISTS idx_notas_importantes_fav_user ON notas_importantes_favoritos(user_id);
