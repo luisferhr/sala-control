@@ -5,23 +5,23 @@ const { Pool } = pg;
 
 const poolConfig = env.db.connectionString
   ? {
-      connectionString: env.db.connectionString,
-      ssl: env.db.ssl,
-      max: env.db.max,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000
-    }
+    connectionString: env.db.connectionString,
+    ssl: env.db.ssl,
+    max: env.db.max,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 15000
+  }
   : {
-      host: env.db.host,
-      port: env.db.port,
-      database: env.db.database,
-      user: env.db.user,
-      password: env.db.password,
-      ssl: env.db.ssl,
-      max: env.db.max,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 5000
-    };
+    host: env.db.host,
+    port: env.db.port,
+    database: env.db.database,
+    user: env.db.user,
+    password: env.db.password,
+    ssl: env.db.ssl,
+    max: env.db.max,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 5000
+  };
 
 export const pool = new Pool(poolConfig);
 
