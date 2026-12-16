@@ -1095,15 +1095,6 @@ function bindEvents() {
   // Login
   document.getElementById('login-form').addEventListener('submit', handleLoginSubmit);
 
-  document.querySelectorAll('[data-demo-user]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const user = btn.dataset.demoUser;
-      document.getElementById('login-username').value = user;
-      document.getElementById('login-password').value =
-        user === 'admin' ? 'Admin1234!' : 'Oper1234!';
-    });
-  });
-
   // Logout & Mobile menu
   document.getElementById('logout-btn').addEventListener('click', handleLogout);
   document.getElementById('mobile-menu-btn').addEventListener('click', () => {
