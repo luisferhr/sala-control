@@ -1,0 +1,22 @@
+{
+  "name": "control-equipos-salas",
+  "version": "1.0.0",
+  "description": "Aplicación web industrial PServicios para el Control de Equipos y Salas con Node.js, Express y PostgreSQL bajo arquitectura MVC.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/db/seed.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "googleapis": "^144.0.0",
+    "pg": "^8.13.1"
+  }
+}

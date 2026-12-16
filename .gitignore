@@ -1,0 +1,19 @@
+# Dependencias
+node_modules/
+
+# Variables de entorno y credenciales
+.env
+.env.local
+.env.*.local
+*-credentials.json
+service-account*.json
+
+# Logs y temporales
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+
+# Archivos subidos localmente (fotos de equipos)
+public/uploads/

@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PServicios — Control de Equipos y Salas</title>
+    <link rel="stylesheet" href="/css/styles.css" />
+  </head>
+  <body>
+    <!-- Pantalla de Autenticación -->
+    <section id="login-view" class="login-screen">
+      <div class="login-card">
+        <div class="login-brand">
+          <div class="brand-badge">PS</div>
+          <div>
+            <span class="brand-kicker">SISTEMA DE GESTIÓN INDUSTRIAL</span>
+            <h1>PServicios</h1>
+          </div>
+        </div>
+        <p class="login-subtitle">Control de Equipos, Salas Técnicas y Bitácora Operativa</p>
+
+        <form id="login-form" class="form-stack" autocomplete="on">
+          <div class="field">
+            <label for="login-username">Usuario</label>
+            <input
+              id="login-username"
+              name="username"
+              type="text"
+              placeholder="Ej. admin o operador"
+              required
+              autocomplete="username"
+            />
+          </div>
+          <div class="field">
+            <label for="login-password">Contraseña</label>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              placeholder="••••••••"
+              required
+              autocomplete="current-password"
+            />
+          </div>
+          <div id="login-error" class="form-error hidden" role="alert"></div>
+          <button type="submit" class="btn btn-primary btn-block" id="login-submit-btn">
+            Ingresar al Panel
+          </button>
+        </form>
+
+        <div class="login-demo-box">
+          <div class="login-demo-title">Accesos iniciales (seed)</div>
+          <div class="login-demo-actions">
+            <button type="button" class="btn btn-ghost btn-xs" data-demo-user="admin">
+              Admin (<code>admin</code>)
+            </button>
+            <button type="button" class="btn btn-ghost btn-xs" data-demo-user="operador">
+              Operador (<code>operador</code>)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Aplicación Principal -->
+    <div id="app-shell" class="app-shell hidden">
+      <!-- Barra lateral -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <div class="brand-badge">PS</div>
+          <div class="brand-text">
+            <strong>PServicios</strong>
+            <span>Control Industrial</span>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Navegación principal">
+          <button type="button" class="nav-item active" data-view="dashboard">
+            <span class="nav-icon" aria-hidden="true">&#9635;</span>
+            <span>Panel Operativo</span>
+          </button>
+          <button type="button" class="nav-item" data-view="salas">
+            <span class="nav-icon" aria-hidden="true">&#9638;</span>
+            <span>Salas</span>
+          </button>
+          <button type="button" class="nav-item admin-only hidden" data-view="usuarios">
+            <span class="nav-icon" aria-hidden="true">&#9787;</span>
+            <span>Usuarios</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="user-card">
+            <div class="user-avatar" id="user-avatar">PS</div>
+            <div class="user-meta">
+              <strong id="user-fullname">—</strong>
+              <span class="role-pill" id="user-role-badge">—</span>
+            </div>
+          </div>
+          <button type="button" id="logout-btn" class="btn btn-outline-light btn-sm btn-block">
+            Cerrar sesión
+          </button>
+        </div>
+      </aside>
+
+      <!-- Área Principal -->
+      <div class="main-area">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              type="button"
+              id="mobile-menu-btn"
+              class="btn-icon mobile-only"
+              aria-label="Abrir menú"
+            >
+              &#9776;
+            </button>
+            <div>
+              <h2 id="topbar-title">Panel Operativo</h2>
+              <p id="topbar-subtitle" class="topbar-subtitle">
+                Indicadores KPI, gráficos operativos y tabla única de registros PServicios
+              </p>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <span id="sheets-pill" class="status-chip status-chip-muted hidden" title="Estado de sincronización Google Sheets">
+              Sheets: Inactivo
+            </span>
+            <button
+              type="button"
+              id="btn-new-registro"
+              class="btn btn-primary btn-sm"
+            >
+              + Nuevo Registro
+            </button>
+            <button
+              type="button"
+              id="refresh-btn"
+              class="btn btn-secondary btn-sm"
+              title="Actualizar datos"
+            >
+              &#8635; Actualizar
+            </button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- VISTA: PANEL OPERATIVO (Filtro Tarjeta -> KPIs -> Gráficos -> Tabla Única de Registros al final) -->
+          <section id="view-dashboard" class="view-section">
+            <div class="stats-filter-bar" id="stats-tarjeta-filter">
+              <span class="stats-filter-label">Filtrar estadísticas por Tarjeta MA:</span>
+              <div class="stats-filter-pills" role="group" aria-label="Filtro de estadísticas por tarjeta">
+                <button type="button" class="filter-pill-btn active" data-stats-tarjeta="">
+                  Todas
+                </button>
+                <button type="button" class="filter-pill-btn pill-azul" data-stats-tarjeta="azul">
+                  Tarjeta Azul
+                </button>
+                <button type="button" class="filter-pill-btn pill-roja" data-stats-tarjeta="roja">
+                  Tarjeta Roja
+                </button>
+                <button type="button" class="filter-pill-btn" data-stats-tarjeta="sin_tarjeta">
+                  Sin tarjeta
+                </button>
+              </div>
+            </div>
+
+            <div id="kpi-grid" class="kpi-grid"></div>
+
+            <!-- Gráficos antes de la tabla de registros -->
+            <div class="dashboard-charts-grid">
+              <article class="panel">
+                <div class="panel-header">
+                  <h3>Cierre de Registros (Cerrados / Creados)</h3>
+                  <span class="panel-tag" id="closure-pct-tag">0%</span>
+                </div>
+                <div id="chart-registros-estado" class="bars-list"></div>
+              </article>
+
+              <article class="panel">
+                <div class="panel-header">
+                  <h3>Equipos por Estado</h3>
+                  <span class="panel-tag">Activos</span>
+                </div>
+                <div id="chart-equipos-estado" class="bars-list"></div>
+              </article>
+
+              <article class="panel panel-wide">
+                <div class="panel-header">
+                  <h3>Avances por Sala</h3>
+                  <span class="panel-tag">Porcentaje por estado</span>
+                </div>
+                <div id="chart-carga-salas" class="bars-list"></div>
+              </article>
+            </div>
+
+            <!-- Tabla Única de Registros Operativos al final -->
+            <article class="panel registros-main-panel" id="panel-registros-unificado">
+              <div class="panel-header">
+                <div>
+                  <h3>Registros Operativos</h3>
+                  <span class="muted-text" id="registros-count-label">Ordenados por última actualización</span>
+                </div>
+                <div class="toolbar-actions">
+                  <button
+                    type="button"
+                    id="btn-sync-sheets"
+                    class="btn btn-secondary btn-xs admin-only hidden"
+                  >
+                    &#8645; Sincronizar Sheets
+                  </button>
+                </div>
+              </div>
+
+              <div class="panel-filters">
+                <div class="filters-grid">
+                  <div class="filter-item">
+                    <label for="filter-reg-sala">Sala</label>
+                    <select id="filter-reg-sala" class="input-control">
+                      <option value="">Todas las salas</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-equipo">Equipo</label>
+                    <select id="filter-reg-equipo" class="input-control">
+                      <option value="">Todos los equipos</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-operador">Operador</label>
+                    <select id="filter-reg-operador" class="input-control">
+                      <option value="">Todos los operadores</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-empresa">Empresa</label>
+                    <select id="filter-reg-empresa" class="input-control">
+                      <option value="">Todas las empresas</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-estado">Estado</label>
+                    <select id="filter-reg-estado" class="input-control">
+                      <option value="">Todos los estados</option>
+                      <option value="abierta">Abierta</option>
+                      <option value="en_proceso">En proceso</option>
+                      <option value="diferida">Diferida</option>
+                      <option value="cerrada">Cerrada</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-tarjeta">Tarjeta MA</label>
+                    <select id="filter-reg-tarjeta" class="input-control">
+                      <option value="">Todas las tarjetas</option>
+                      <option value="azul">Tarjeta Azul</option>
+                      <option value="roja">Tarjeta Roja</option>
+                      <option value="sin_tarjeta">Sin tarjeta</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-fecha-desde">Fecha desde</label>
+                    <input type="date" id="filter-reg-fecha-desde" class="input-control" />
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-fecha-hasta">Fecha hasta</label>
+                    <input type="date" id="filter-reg-fecha-hasta" class="input-control" />
+                  </div>
+                  <div class="filter-item filter-item-search">
+                    <label for="filter-reg-search">Búsqueda rápida</label>
+                    <div class="filter-search-inline">
+                      <input
+                        type="search"
+                        id="filter-reg-search"
+                        class="input-control"
+                        placeholder="Código, título, aviso, tarjeta..."
+                      />
+                      <button type="button" id="clear-reg-filters" class="btn btn-ghost btn-sm">
+                        Limpiar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="table-wrap table-wrap-noflow">
+                <table class="data-table registros-table">
+                  <thead>
+                    <tr>
+                      <th class="col-reg-code">Código</th>
+                      <th class="col-reg-title">Título</th>
+                      <th class="col-reg-sala">Sala / Equipo</th>
+                      <th class="col-reg-prio">Prioridad</th>
+                      <th class="col-reg-status">Estado</th>
+                      <th class="col-reg-aviso">N° Aviso</th>
+                      <th class="col-reg-tarjeta">N° Tarjeta</th>
+                      <th class="col-actions col-reg-actions admin-only">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="registros-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <!-- VISTA: LISTADO DE SALAS -->
+          <section id="view-salas" class="view-section hidden">
+            <div class="toolbar">
+              <div class="filters-row">
+                <input
+                  type="search"
+                  id="filter-sala-search"
+                  class="input-control"
+                  placeholder="Buscar por código, nombre, ubicación, responsable..."
+                />
+                <select id="filter-sala-estado" class="input-control">
+                  <option value="">Todos los estados</option>
+                  <option value="operativa">Operativa</option>
+                  <option value="mantenimiento">En mantenimiento</option>
+                  <option value="fuera_servicio">Fuera de servicio</option>
+                </select>
+                <button type="button" id="clear-sala-filters" class="btn btn-ghost btn-sm">
+                  Limpiar
+                </button>
+              </div>
+              <div class="toolbar-actions">
+                <button
+                  type="button"
+                  id="btn-new-sala"
+                  class="btn btn-primary btn-sm admin-only hidden"
+                >
+                  + Nueva Sala
+                </button>
+              </div>
+            </div>
+
+            <div id="salas-grid" class="salas-grid"></div>
+          </section>
+
+          <!-- VISTA: DETALLE DE SALA (Cards de Equipos + Registros de la Sala) -->
+          <section id="view-sala-detail" class="view-section hidden">
+            <div id="sala-detail-root"></div>
+          </section>
+
+          <!-- VISTA: DETALLE DE EQUIPO (Foto + Características + Registros del Equipo) -->
+          <section id="view-equipo-detail" class="view-section hidden">
+            <div id="equipo-detail-root"></div>
+          </section>
+
+          <!-- VISTA: USUARIOS Y OPERADORES (SOLO ADMIN) -->
+          <section id="view-usuarios" class="view-section hidden">
+            <div class="toolbar">
+              <div class="filters-row">
+                <input
+                  type="search"
+                  id="filter-user-search"
+                  class="input-control"
+                  placeholder="Buscar por usuario, nombre o correo..."
+                />
+                <select id="filter-user-role" class="input-control">
+                  <option value="">Todos los roles</option>
+                  <option value="admin">Administradores</option>
+                  <option value="operator">Operadores</option>
+                </select>
+                <select id="filter-user-active" class="input-control">
+                  <option value="">Todos los estados</option>
+                  <option value="true">Activos</option>
+                  <option value="false">Inactivos</option>
+                </select>
+                <button type="button" id="clear-user-filters" class="btn btn-ghost btn-sm">
+                  Limpiar
+                </button>
+              </div>
+              <div class="toolbar-actions">
+                <button
+                  type="button"
+                  id="btn-new-user"
+                  class="btn btn-primary btn-sm admin-only hidden"
+                >
+                  + Nuevo Usuario
+                </button>
+              </div>
+            </div>
+
+            <article class="panel">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Usuario</th>
+                      <th>Nombre completo</th>
+                      <th>Correo</th>
+                      <th>Rol</th>
+                      <th>Estado</th>
+                      <th>Creado</th>
+                      <th class="col-actions">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="usuarios-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- Modal Genérico (Formularios CRUD y Detalle de Registro) -->
+    <div id="modal-root" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close-modal></div>
+      <div id="modal-dialog" class="modal-dialog">
+        <div class="modal-header">
+          <div>
+            <h3 id="modal-title">Modal</h3>
+            <p id="modal-subtitle" class="muted-text"></p>
+          </div>
+          <button type="button" class="btn-icon" data-close-modal aria-label="Cerrar">
+            &times;
+          </button>
+        </div>
+        <div id="modal-body" class="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Contenedor de Toasts -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>
