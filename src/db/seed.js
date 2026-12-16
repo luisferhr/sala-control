@@ -138,8 +138,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-COMP-01',
         criticidad: 'critica',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -45,
-        proximo_mantenimiento_offset: 15,
         caracteristicas: [
           { nombre: 'Potencia', valor: '75 kW' },
           { nombre: 'Presión nominal', valor: '7.5 bar' },
@@ -158,8 +156,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-COMP-01',
         criticidad: 'alta',
         estado: 'observacion',
-        ultimo_mantenimiento_offset: -80,
-        proximo_mantenimiento_offset: 4,
         caracteristicas: [
           { nombre: 'Punto de rocío', valor: '3 °C nominal' },
           { nombre: 'Refrigerante', valor: 'R-410A' },
@@ -177,8 +173,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-ELEC-02',
         criticidad: 'critica',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -30,
-        proximo_mantenimiento_offset: 60,
         caracteristicas: [
           { nombre: 'Corriente nominal', valor: '4000 A' },
           { nombre: 'Tensión', valor: '400V AC' },
@@ -196,8 +190,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-ELEC-02',
         criticidad: 'critica',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -20,
-        proximo_mantenimiento_offset: 25,
         caracteristicas: [
           { nombre: 'Potencia Standby', valor: '550 kVA' },
           { nombre: 'Combustible', valor: 'Diésel (Estanque 1200 L)' },
@@ -215,8 +207,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-CTRL-03',
         criticidad: 'critica',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -60,
-        proximo_mantenimiento_offset: 30,
         caracteristicas: [
           { nombre: 'Capacidad', valor: '40 kVA / 40 kW' },
           { nombre: 'Autonomía', valor: '25 min a carga nominal' },
@@ -234,8 +224,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-CTRL-03',
         criticidad: 'alta',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -15,
-        proximo_mantenimiento_offset: 75,
         caracteristicas: [
           { nombre: 'Protocolo', valor: 'PROFINET / Modbus TCP' },
           { nombre: 'Redundancia', valor: 'CPU Dual H-System' },
@@ -253,8 +241,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-BOMB-04',
         criticidad: 'critica',
         estado: 'mantenimiento',
-        ultimo_mantenimiento_offset: -95,
-        proximo_mantenimiento_offset: -2,
         caracteristicas: [
           { nombre: 'Caudal nominal', valor: '180 m³/h' },
           { nombre: 'Altura manométrica', valor: '45 mca' },
@@ -272,8 +258,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-BOMB-04',
         criticidad: 'alta',
         estado: 'operativo',
-        ultimo_mantenimiento_offset: -40,
-        proximo_mantenimiento_offset: 20,
         caracteristicas: [
           { nombre: 'Caudal nominal', valor: '180 m³/h' },
           { nombre: 'Altura manométrica', valor: '45 mca' },
@@ -291,8 +275,6 @@ export async function runSeed() {
         sala_codigo: 'SALA-CLIM-05',
         criticidad: 'alta',
         estado: 'fuera_servicio',
-        ultimo_mantenimiento_offset: -110,
-        proximo_mantenimiento_offset: -5,
         caracteristicas: [
           { nombre: 'Capacidad térmica', valor: '155 TR' },
           { nombre: 'Refrigerante', valor: 'R-410A (2 circuitos)' },
@@ -307,16 +289,11 @@ export async function runSeed() {
       await client.query(
         `INSERT INTO equipos (
            codigo, nombre, tipo, marca, modelo, numero_serie, sala_id,
-           criticidad, estado, ultimo_mantenimiento, proximo_mantenimiento,
-           caracteristicas, observaciones
+           criticidad, estado, caracteristicas, observaciones
          )
          VALUES (
            $1, $2, $3, $4, $5, $6, $7,
-           $8, $9,
-           CURRENT_DATE + ($10::int),
-           CURRENT_DATE + ($11::int),
-           $12::jsonb,
-           $13
+           $8, $9, $10::jsonb, $11
          )
          ON CONFLICT (codigo) DO NOTHING`,
         [
@@ -329,8 +306,6 @@ export async function runSeed() {
           salaMap[eq.sala_codigo],
           eq.criticidad,
           eq.estado,
-          eq.ultimo_mantenimiento_offset,
-          eq.proximo_mantenimiento_offset,
           JSON.stringify(eq.caracteristicas || []),
           eq.observaciones
         ]
@@ -529,6 +504,67 @@ export async function runSeed() {
       await client.query("SELECT setval('registro_codigo_seq', $1, true)", [maxNum]);
     } else {
       await client.query("SELECT setval('registro_codigo_seq', 1, false)");
+    }
+
+    // 6. Entregas de turno iniciales (solo si la tabla está vacía)
+    const entregasCountRes = await client.query('SELECT COUNT(*)::int AS total FROM entregas_turno');
+    if ((entregasCountRes.rows[0]?.total ?? 0) === 0) {
+      const entregasSeed = [
+        {
+          turno: '8001',
+          asunto: 'Control de presiones y ronda nocturna',
+          mensaje:
+            'Se entrega planta sin novedades eléctricas mayores. Queda pendiente seguimiento de temperatura en secador FD-120 al inicio del turno mañana.',
+          estado: 'visto',
+          autor: userIds.operador,
+          nota: 'Recibido conforme por turno 8002, se programa revisión en primera ronda.'
+        },
+        {
+          turno: '8002',
+          asunto: 'Coordinación acceso contratista HidroTec',
+          mensaje:
+            'Personal de HidroTec ingresa a las 10:30 hrs para continuar trabajos en Sala de Bombeo. Permiso de trabajo validado en portería.',
+          estado: 'realizado',
+          autor: userIds.admin,
+          nota: 'Ingreso coordinado y supervisión completada sin incidentes.'
+        },
+        {
+          turno: '8003',
+          asunto: 'Entrega de llaves y verificación de stock de tarjetas MA',
+          mensaje:
+            'Quedan 12 tarjetas MA rojas y 18 azules en tablero de control. Verificar reposición de sensor del Chiller CH-01 en el próximo turno.',
+          estado: 'pendiente',
+          autor: userIds.operador,
+          nota: null
+        }
+      ];
+
+      for (const item of entregasSeed) {
+        const ins = await client.query(
+          `INSERT INTO entregas_turno (
+             fecha_turno, turno, asunto, mensaje, estado,
+             created_by, created_by_nombre, updated_by, updated_by_nombre
+           )
+           VALUES (CURRENT_DATE, $1, $2, $3, $4, $5, $6, $5, $6)
+           RETURNING id`,
+          [
+            item.turno,
+            item.asunto,
+            item.mensaje,
+            item.estado,
+            item.autor.id,
+            item.autor.full_name
+          ]
+        );
+
+        if (item.nota) {
+          await client.query(
+            `INSERT INTO entrega_turno_notas (entrega_id, user_id, autor_nombre, contenido)
+             VALUES ($1, $2, $3, $4)`,
+            [ins.rows[0].id, userIds.admin.id, userIds.admin.full_name, item.nota]
+          );
+        }
+      }
     }
 
     return { seeded: true, maxRegistroNumber: maxNum };

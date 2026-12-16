@@ -44,6 +44,7 @@ export async function findValidSessionByToken(rawToken) {
        u.full_name,
        u.email,
        u.role,
+       u.avatar_url,
        u.is_active
      FROM sessions s
      INNER JOIN users u ON u.id = s.user_id
@@ -69,6 +70,7 @@ export async function findValidSessionByToken(rawToken) {
       full_name: row.full_name,
       email: row.email,
       role: row.role,
+      avatar_url: row.avatar_url,
       is_active: row.is_active
     }
   };

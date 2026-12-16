@@ -14,6 +14,7 @@ router.get('/:id', registroController.getById);
 router.post('/', requireRole('admin', 'operator'), registroController.create);
 router.put('/:id', requireRole('admin'), registroController.update);
 router.patch('/:id/estado', requireRole('admin', 'operator'), registroController.changeStatus);
+router.patch('/:id/empresa', requireRole('admin', 'operator'), registroController.changeEmpresa);
 router.post('/:id/notas', requireRole('admin', 'operator'), registroController.addNote);
 router.delete('/:id', requireRole('admin'), registroController.remove);
 

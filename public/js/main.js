@@ -52,7 +52,28 @@ async function loadDashboardData() {
   ui.renderDashboard();
 }
 
+function updateFilterBadges() {
+  const regCount = Object.values(state.filters.registros).filter(
+    (v) => v !== undefined && v !== null && String(v).trim() !== ''
+  ).length;
+  const regBadge = document.getElementById('reg-filters-badge');
+  if (regBadge) {
+    regBadge.textContent = String(regCount);
+    regBadge.classList.toggle('hidden', regCount === 0);
+  }
+
+  const entCount = Object.values(state.filters.entregas).filter(
+    (v) => v !== undefined && v !== null && String(v).trim() !== ''
+  ).length;
+  const entBadge = document.getElementById('ent-filters-badge');
+  if (entBadge) {
+    entBadge.textContent = String(entCount);
+    entBadge.classList.toggle('hidden', entCount === 0);
+  }
+}
+
 async function loadRegistros() {
+  updateFilterBadges();
   const res = await api.getRegistros(state.filters.registros);
   state.registros = res.data || [];
   ui.renderRegistrosTable();
@@ -62,6 +83,43 @@ async function loadSalas() {
   const res = await api.getSalas(state.filters.salas);
   state.salas = res.data || [];
   ui.renderSalasGrid();
+}
+
+async function loadEntregas() {
+  updateFilterBadges();
+  const res = await api.getEntregas(state.filters.entregas);
+  state.entregas = res.data || [];
+  ui.renderEntregasTable();
+}
+
+async function loadNotasImportantes() {
+  const res = await api.getNotasImportantes({
+    favoritos: state.filters.notasImportantes.favoritos ? 'true' : '',
+    search: state.filters.notasImportantes.search
+  });
+  state.notasImportantes = res.data || [];
+  ui.renderNotasImportantes();
+}
+
+async function loadUpdates() {
+  const res = await api.getUpdates(30);
+  state.updates = res.data || [];
+  ui.renderUpdatesFeed();
+}
+
+async function loadTeamMessages() {
+  const res = await api.getTeamMessages();
+  state.teamMessages = res.data || [];
+  ui.renderTeamMessagesBanner();
+}
+
+async function openEntregaDetail(id) {
+  try {
+    const res = await api.getEntrega(id);
+    ui.renderEntregaDetailModal(res.data);
+  } catch (error) {
+    ui.showToast(error.message, 'error');
+  }
 }
 
 async function loadUsuarios() {
@@ -76,6 +134,7 @@ async function openSalaDetail(salaId) {
   try {
     if (String(state.selectedSala?.id || '') !== String(salaId)) {
       state.filters.salaRegistrosTarjeta = '';
+      state.filters.salaRegistrosPrioridad = '';
     }
     const res = await api.getSala(salaId);
     const sala = res.data;
@@ -93,6 +152,7 @@ async function openEquipoDetail(equipoId) {
   try {
     if (String(state.selectedEquipo?.id || '') !== String(equipoId)) {
       state.filters.equipoRegistrosTarjeta = '';
+      state.filters.equipoRegistrosPrioridad = '';
     }
     const res = await api.getEquipo(equipoId);
     const equipo = res.data;
@@ -115,7 +175,16 @@ async function refreshActiveDetailIfNeeded() {
 }
 
 async function refreshAll() {
-  const tasks = [loadCatalogs(), loadDashboardData(), loadRegistros(), loadSalas()];
+  const tasks = [
+    loadCatalogs(),
+    loadDashboardData(),
+    loadRegistros(),
+    loadSalas(),
+    loadEntregas(),
+    loadNotasImportantes(),
+    loadTeamMessages(),
+    loadUpdates()
+  ];
   if (isAdmin()) {
     tasks.push(loadUsuarios());
   }
@@ -175,6 +244,42 @@ async function handleLogout() {
 async function handleModalFormSubmit(event) {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
+
+  if (form.id === 'profile-form') {
+    event.preventDefault();
+    const errorEl = document.getElementById('modal-form-error');
+    errorEl.classList.add('hidden');
+
+    const fd = new FormData(form);
+    const email = String(fd.get('email') || '').trim();
+    const current_password = String(fd.get('current_password') || '');
+    const new_password = String(fd.get('new_password') || '');
+    const confirm_password = String(fd.get('confirm_password') || '');
+
+    if (new_password && new_password !== confirm_password) {
+      errorEl.textContent = 'La confirmación de la nueva contraseña no coincide.';
+      errorEl.classList.remove('hidden');
+      return;
+    }
+
+    try {
+      const res = await api.updateProfile({
+        email,
+        ...(new_password ? { current_password, new_password, confirm_password } : {})
+      });
+      state.user = res.user;
+      ui.renderSidebarUserProfile();
+      ui.closeModal();
+      ui.showToast(res.message || 'Perfil actualizado correctamente.', 'success');
+      if (isAdmin()) {
+        await loadUsuarios();
+      }
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.classList.remove('hidden');
+    }
+    return;
+  }
 
   if (form.id === 'user-form') {
     event.preventDefault();
@@ -304,8 +409,6 @@ async function handleModalFormSubmit(event) {
       sala_id: Number(fd.get('sala_id')),
       criticidad: fd.get('criticidad'),
       estado: fd.get('estado'),
-      ultimo_mantenimiento: fd.get('ultimo_mantenimiento') || null,
-      proximo_mantenimiento: fd.get('proximo_mantenimiento') || null,
       caracteristicas,
       observaciones: fd.get('observaciones'),
       ...(fotoDataUrl ? { foto_data_url: fotoDataUrl } : {})
@@ -371,6 +474,23 @@ async function handleModalFormSubmit(event) {
     return;
   }
 
+  if (form.id === 'change-empresa-form') {
+    event.preventDefault();
+    const id = form.dataset.id;
+    const fd = new FormData(form);
+    try {
+      const res = await api.changeRegistroEmpresa(id, {
+        empresa_ejecutora: fd.get('empresa_ejecutora')
+      });
+      ui.renderRegistroDetailModal(res.data);
+      await refreshAll();
+      ui.showToast('Empresa actualizada y registrada en notas.', 'success');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
   if (form.id === 'change-status-form') {
     event.preventDefault();
     const id = form.dataset.id;
@@ -401,6 +521,102 @@ async function handleModalFormSubmit(event) {
     } catch (error) {
       ui.showToast(error.message, 'error');
     }
+    return;
+  }
+
+  if (form.id === 'entrega-form') {
+    event.preventDefault();
+    const errorEl = document.getElementById('modal-form-error');
+    errorEl.classList.add('hidden');
+    const fd = new FormData(form);
+    const payload = {
+      turno: fd.get('turno'),
+      asunto: fd.get('asunto') || null,
+      mensaje: fd.get('mensaje')
+    };
+
+    try {
+      await api.createEntrega(payload);
+      ui.closeModal();
+      await Promise.all([loadEntregas(), loadUpdates()]);
+      ui.showToast('Entrega de turno registrada correctamente.', 'success');
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (form.id === 'entrega-status-form') {
+    event.preventDefault();
+    const id = form.dataset.id;
+    const fd = new FormData(form);
+    try {
+      const res = await api.updateEntregaEstado(id, { estado: fd.get('estado') });
+      ui.renderEntregaDetailModal(res.data);
+      await Promise.all([loadEntregas(), loadUpdates()]);
+      ui.showToast('Estado de entrega actualizado.', 'success');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'entrega-note-form') {
+    event.preventDefault();
+    const id = form.dataset.id;
+    const fd = new FormData(form);
+    try {
+      await api.addEntregaNote(id, { contenido: fd.get('contenido') });
+      await openEntregaDetail(id);
+      await Promise.all([loadEntregas(), loadUpdates()]);
+      ui.showToast('Nota agregada a la entrega de turno.', 'success');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (form.id === 'nota-importante-form') {
+    event.preventDefault();
+    const errorEl = document.getElementById('modal-form-error');
+    errorEl.classList.add('hidden');
+    const fd = new FormData(form);
+
+    try {
+      await api.createNotaImportante({
+        titulo: fd.get('titulo') || null,
+        contenido: fd.get('contenido')
+      });
+      ui.closeModal();
+      await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      ui.showToast('Nota importante publicada.', 'success');
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (form.id === 'team-message-form') {
+    event.preventDefault();
+    const errorEl = document.getElementById('modal-form-error');
+    errorEl.classList.add('hidden');
+    const fd = new FormData(form);
+
+    try {
+      await api.createTeamMessage({
+        titulo: fd.get('titulo') || null,
+        nivel: fd.get('nivel') || 'importante',
+        mensaje: fd.get('mensaje')
+      });
+      await Promise.all([loadTeamMessages(), loadUpdates()]);
+      ui.renderTeamMessagesModal();
+      ui.showToast('Mensaje publicado para todo el equipo.', 'success');
+    } catch (error) {
+      errorEl.textContent = error.message;
+      errorEl.classList.remove('hidden');
+    }
   }
 }
 
@@ -408,6 +624,83 @@ async function handleActionClick(target) {
   const action = target.dataset.action;
   const id = target.dataset.id;
   const label = target.dataset.label || id;
+
+  if (action === 'toggle-nota-fav') {
+    try {
+      const res = await api.toggleFavoritoNotaImportante(id);
+      await loadNotasImportantes();
+      ui.showToast(
+        res.data.is_favorite ? 'Agregada a tus favoritos.' : 'Quitada de tus favoritos.',
+        'info'
+      );
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (action === 'delete-nota-imp') {
+    if (!window.confirm('¿Eliminar esta nota importante y su conversación?')) return;
+    try {
+      await api.deleteNotaImportante(id);
+      await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      ui.showToast('Nota importante eliminada.', 'info');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (action === 'dismiss-team-message') {
+    ui.dismissTeamMessageLocally(id);
+    ui.showToast('Mensaje cerrado. Puedes volver a verlo desde la campanita.', 'info');
+    return;
+  }
+
+  if (action === 'delete-team-message') {
+    if (!window.confirm('¿Quitar este mensaje para todo el equipo?')) return;
+    try {
+      await api.deleteTeamMessage(id);
+      await Promise.all([loadTeamMessages(), loadUpdates()]);
+      if (document.getElementById('team-message-form')) {
+        ui.renderTeamMessagesModal();
+      }
+      ui.showToast('Mensaje eliminado.', 'info');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (action === 'toggle-empresa-editor') {
+    const form = document.getElementById('change-empresa-form');
+    if (form) {
+      form.classList.toggle('hidden');
+      if (!form.classList.contains('hidden')) {
+        document.getElementById('detail-empresa-input')?.focus();
+      }
+    }
+    return;
+  }
+
+  if (action === 'open-profile') {
+    ui.renderProfileModal();
+    return;
+  }
+
+  if (action === 'delete-profile-avatar') {
+    if (!window.confirm('¿Quitar tu fotografía de perfil?')) return;
+    try {
+      const res = await api.deleteProfileAvatar();
+      state.user = res.user;
+      ui.renderSidebarUserProfile();
+      ui.renderProfileModal();
+      ui.showToast('Foto de perfil eliminada.', 'info');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+    return;
+  }
 
   if (action === 'open-sala') {
     await openSalaDetail(id);
@@ -477,6 +770,23 @@ async function handleActionClick(target) {
 
   if (action === 'view-registro') {
     await openRegistroDetail(id);
+    return;
+  }
+
+  if (action === 'view-entrega') {
+    await openEntregaDetail(id);
+    return;
+  }
+
+  if (action === 'delete-entrega') {
+    if (!window.confirm('¿Eliminar esta entrega de turno?')) return;
+    try {
+      await api.deleteEntrega(id);
+      ui.showToast('Entrega de turno eliminada.', 'success');
+      await Promise.all([loadEntregas(), loadUpdates()]);
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
     return;
   }
 
@@ -590,7 +900,12 @@ function bindEvents() {
   // Logout & Mobile menu
   document.getElementById('logout-btn').addEventListener('click', handleLogout);
   document.getElementById('mobile-menu-btn').addEventListener('click', () => {
-    document.getElementById('sidebar').classList.toggle('open');
+    const isOpen = document.getElementById('sidebar').classList.contains('open');
+    if (isOpen) {
+      ui.closeMobileSidebar();
+    } else {
+      ui.openMobileSidebar();
+    }
   });
 
   // Navegación
@@ -603,6 +918,9 @@ function bindEvents() {
           await Promise.all([loadDashboardData(), loadRegistros()]);
         }
         if (view === 'salas') await loadSalas();
+        if (view === 'entregas') {
+          await Promise.all([loadEntregas(), loadNotasImportantes()]);
+        }
         if (view === 'usuarios') await loadUsuarios();
       } catch (error) {
         ui.showToast(error.message, 'error');
@@ -615,6 +933,64 @@ function bindEvents() {
     try {
       await refreshAll();
       ui.showToast('Datos actualizados.', 'info');
+    } catch (error) {
+      ui.showToast(error.message, 'error');
+    }
+  });
+
+  // Campanita de actualizaciones recientes
+  document.getElementById('updates-bell-btn').addEventListener('click', async () => {
+    try {
+      await loadUpdates();
+    } catch {
+      // abrir con la lista actual aunque falle refresco
+    }
+    ui.openUpdatesDrawer();
+  });
+
+  // Botón superior de mensaje al equipo (solo administrador, visible en todas las pestañas)
+  document.getElementById('btn-team-message').addEventListener('click', () => {
+    ui.renderTeamMessagesModal();
+  });
+
+  // Botón nueva entrega de turno y nueva nota importante
+  document.getElementById('btn-new-entrega').addEventListener('click', () => {
+    ui.renderEntregaFormModal();
+  });
+
+  document.getElementById('btn-new-nota-importante').addEventListener('click', () => {
+    ui.renderNotaImportanteFormModal();
+  });
+
+  // Filtros de Notas Importantes (Todas / Favoritos + búsqueda)
+  document.getElementById('notas-imp-fav-filter').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-notas-fav]');
+    if (!btn) return;
+    state.filters.notasImportantes.favoritos = btn.dataset.notasFav === 'true';
+    loadNotasImportantes().catch((err) => ui.showToast(err.message, 'error'));
+  });
+
+  const debouncedNotasImp = debounce(() =>
+    loadNotasImportantes().catch((err) => ui.showToast(err.message, 'error'))
+  );
+  document.getElementById('filter-notas-imp-search').addEventListener('input', (e) => {
+    state.filters.notasImportantes.search = e.target.value;
+    debouncedNotasImp();
+  });
+
+  // Envío de respuestas en hilo dentro de Notas Importantes
+  document.addEventListener('submit', async (event) => {
+    const replyForm = event.target.closest('form[data-nota-reply-id]');
+    if (!replyForm) return;
+    event.preventDefault();
+    const notaId = replyForm.dataset.notaReplyId;
+    const input = replyForm.querySelector('input[name="contenido"]');
+    const contenido = input?.value?.trim() || '';
+    if (!contenido) return;
+    try {
+      await api.addRespuestaNotaImportante(notaId, { contenido });
+      await Promise.all([loadNotasImportantes(), loadUpdates()]);
+      ui.showToast('Respuesta agregada a la conversación.', 'success');
     } catch (error) {
       ui.showToast(error.message, 'error');
     }
@@ -658,6 +1034,24 @@ function bindEvents() {
     loadDashboardData().catch((err) => ui.showToast(err.message, 'error'));
   });
 
+  // Toggle mostrar/ocultar filtros de Registros
+  document.getElementById('btn-toggle-reg-filters').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const panel = document.getElementById('panel-reg-filters');
+    const isNowHidden = panel.classList.toggle('hidden');
+    btn.setAttribute('aria-expanded', String(!isNowHidden));
+    btn.classList.toggle('btn-filter-open', !isNowHidden);
+  });
+
+  // Toggle mostrar/ocultar filtros de Entregas de Turno
+  document.getElementById('btn-toggle-ent-filters').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const panel = document.getElementById('panel-ent-filters');
+    const isNowHidden = panel.classList.toggle('hidden');
+    btn.setAttribute('aria-expanded', String(!isNowHidden));
+    btn.classList.toggle('btn-filter-open', !isNowHidden);
+  });
+
   // Filtros de la tabla única de Registros en Panel Operativo
   const debouncedRegistros = debounce(() =>
     loadRegistros().catch((e) => ui.showToast(e.message, 'error'))
@@ -694,6 +1088,11 @@ function bindEvents() {
     loadRegistros().catch((err) => ui.showToast(err.message, 'error'));
   });
 
+  document.getElementById('filter-reg-prioridad').addEventListener('change', (e) => {
+    state.filters.registros.prioridad = e.target.value;
+    loadRegistros().catch((err) => ui.showToast(err.message, 'error'));
+  });
+
   document.getElementById('filter-reg-tarjeta').addEventListener('change', (e) => {
     state.filters.registros.tarjeta = e.target.value;
     loadRegistros().catch((err) => ui.showToast(err.message, 'error'));
@@ -717,6 +1116,7 @@ function bindEvents() {
       operador_id: '',
       empresa: '',
       estado: '',
+      prioridad: '',
       tarjeta: '',
       fecha_desde: '',
       fecha_hasta: ''
@@ -728,6 +1128,7 @@ function bindEvents() {
     document.getElementById('filter-reg-operador').value = '';
     document.getElementById('filter-reg-empresa').value = '';
     document.getElementById('filter-reg-estado').value = '';
+    document.getElementById('filter-reg-prioridad').value = '';
     document.getElementById('filter-reg-tarjeta').value = '';
     document.getElementById('filter-reg-fecha-desde').value = '';
     document.getElementById('filter-reg-fecha-hasta').value = '';
@@ -749,6 +1150,40 @@ function bindEvents() {
     document.getElementById('filter-sala-search').value = '';
     document.getElementById('filter-sala-estado').value = '';
     loadSalas().catch((err) => ui.showToast(err.message, 'error'));
+  });
+
+  // Filtros Entregas de Turno
+  const debouncedEntregas = debounce(() =>
+    loadEntregas().catch((e) => ui.showToast(e.message, 'error'))
+  );
+  document.getElementById('filter-ent-search').addEventListener('input', (e) => {
+    state.filters.entregas.search = e.target.value;
+    debouncedEntregas();
+  });
+  document.getElementById('filter-ent-turno').addEventListener('change', (e) => {
+    state.filters.entregas.turno = e.target.value;
+    loadEntregas().catch((err) => ui.showToast(err.message, 'error'));
+  });
+  document.getElementById('filter-ent-estado').addEventListener('change', (e) => {
+    state.filters.entregas.estado = e.target.value;
+    loadEntregas().catch((err) => ui.showToast(err.message, 'error'));
+  });
+  document.getElementById('filter-ent-fecha-desde').addEventListener('change', (e) => {
+    state.filters.entregas.fecha_desde = e.target.value;
+    loadEntregas().catch((err) => ui.showToast(err.message, 'error'));
+  });
+  document.getElementById('filter-ent-fecha-hasta').addEventListener('change', (e) => {
+    state.filters.entregas.fecha_hasta = e.target.value;
+    loadEntregas().catch((err) => ui.showToast(err.message, 'error'));
+  });
+  document.getElementById('clear-ent-filters').addEventListener('click', () => {
+    state.filters.entregas = { search: '', turno: '', estado: '', fecha_desde: '', fecha_hasta: '' };
+    document.getElementById('filter-ent-search').value = '';
+    document.getElementById('filter-ent-turno').value = '';
+    document.getElementById('filter-ent-estado').value = '';
+    document.getElementById('filter-ent-fecha-desde').value = '';
+    document.getElementById('filter-ent-fecha-hasta').value = '';
+    loadEntregas().catch((err) => ui.showToast(err.message, 'error'));
   });
 
   // Filtros Usuarios
@@ -775,11 +1210,30 @@ function bindEvents() {
     loadUsuarios().catch((err) => ui.showToast(err.message, 'error'));
   });
 
-  // Subida directa de foto en el detalle de Equipo (solo admin) y filtros de tarjeta en tablas de Sala/Equipo
+  // Subida directa de foto en el detalle de Equipo (solo admin), cambio rápido de estado en Entregas y filtros de tarjeta
   document.addEventListener('change', async (event) => {
     const el = event.target;
+    if (el.dataset?.entregaEstadoId) {
+      const entregaId = el.dataset.entregaEstadoId;
+      try {
+        await api.updateEntregaEstado(entregaId, { estado: el.value });
+        await Promise.all([loadEntregas(), loadUpdates()]);
+        ui.showToast('Estado de entrega de turno actualizado.', 'success');
+      } catch (error) {
+        ui.showToast(error.message, 'error');
+        await loadEntregas();
+      }
+      return;
+    }
+
     if (el.id === 'filter-sala-reg-tarjeta' && state.selectedSala) {
       state.filters.salaRegistrosTarjeta = el.value;
+      ui.renderSalaDetailView(state.selectedSala);
+      return;
+    }
+
+    if (el.id === 'filter-sala-reg-prioridad' && state.selectedSala) {
+      state.filters.salaRegistrosPrioridad = el.value;
       ui.renderSalaDetailView(state.selectedSala);
       return;
     }
@@ -787,6 +1241,34 @@ function bindEvents() {
     if (el.id === 'filter-equipo-reg-tarjeta' && state.selectedEquipo) {
       state.filters.equipoRegistrosTarjeta = el.value;
       ui.renderEquipoDetailView(state.selectedEquipo);
+      return;
+    }
+
+    if (el.id === 'filter-equipo-reg-prioridad' && state.selectedEquipo) {
+      state.filters.equipoRegistrosPrioridad = el.value;
+      ui.renderEquipoDetailView(state.selectedEquipo);
+      return;
+    }
+
+    if (el.id === 'profile-avatar-input' && el.files?.[0]) {
+      const file = el.files[0];
+      if (file.size > 5 * 1024 * 1024) {
+        ui.showToast('La imagen supera el tamaño máximo (5 MB).', 'error');
+        el.value = '';
+        return;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        const res = await api.uploadProfileAvatar(dataUrl);
+        state.user = res.user;
+        ui.renderSidebarUserProfile();
+        ui.renderProfileModal();
+        ui.showToast('Foto de perfil actualizada.', 'success');
+      } catch (error) {
+        ui.showToast(error.message, 'error');
+      } finally {
+        el.value = '';
+      }
       return;
     }
 
@@ -811,11 +1293,50 @@ function bindEvents() {
     }
   });
 
-  // Delegación global de clicks (modales, cards y botones de acción)
+  // Delegación global de clicks (modales, drawer de actualizaciones, cards y botones de acción)
   document.addEventListener('click', async (event) => {
     const closeBtn = event.target.closest('[data-close-modal]');
     if (closeBtn) {
       ui.closeModal();
+      return;
+    }
+
+    const closeDrawerBtn = event.target.closest('[data-close-drawer]');
+    if (closeDrawerBtn) {
+      ui.closeUpdatesDrawer();
+      return;
+    }
+
+    const closeSidebarBtn = event.target.closest('[data-close-sidebar]');
+    if (closeSidebarBtn) {
+      ui.closeMobileSidebar();
+      return;
+    }
+
+    const updateEl = event.target.closest('[data-update-type]');
+    if (updateEl) {
+      ui.closeUpdatesDrawer();
+      const type = updateEl.dataset.updateType;
+      const entityId = updateEl.dataset.updateId;
+      if (type === 'registro') {
+        await openRegistroDetail(entityId);
+      } else if (type === 'entrega') {
+        await openEntregaDetail(entityId);
+      } else if (type === 'nota_importante') {
+        ui.setActiveView('entregas');
+        state.filters.notasImportantes.favoritos = false;
+        await Promise.all([loadEntregas(), loadNotasImportantes()]);
+        document.getElementById(`nota-imp-card-${entityId}`)?.scrollIntoView({ behavior: 'smooth' });
+      } else if (type === 'anuncio') {
+        await loadTeamMessages();
+        ui.restoreTeamMessageLocally(entityId);
+        const msg = (state.teamMessages || []).find((m) => String(m.id) === String(entityId));
+        if (msg) {
+          ui.renderTeamMessageDetailModal(msg);
+        } else {
+          ui.showToast('Este comunicado ya no está activo.', 'info');
+        }
+      }
       return;
     }
 
@@ -848,10 +1369,12 @@ function bindEvents() {
   // Envío de formularios dentro del modal
   document.getElementById('modal-root').addEventListener('submit', handleModalFormSubmit);
 
-  // Tecla Escape cierra modal
+  // Tecla Escape cierra modal, drawer o menú móvil
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       ui.closeModal();
+      ui.closeUpdatesDrawer();
+      ui.closeMobileSidebar();
     }
   });
 }

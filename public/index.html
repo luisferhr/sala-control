@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PServicios — Control de Equipos y Salas</title>
+    <link rel="icon" type="image/jpeg" href="/img/logo.jpg" />
     <link rel="stylesheet" href="/css/styles.css" />
   </head>
   <body>
@@ -11,7 +12,7 @@
     <section id="login-view" class="login-screen">
       <div class="login-card">
         <div class="login-brand">
-          <div class="brand-badge">PS</div>
+          <img src="/img/logo.jpg" alt="Logo PServicios" class="brand-logo brand-logo-lg" />
           <div>
             <span class="brand-kicker">SISTEMA DE GESTIÓN INDUSTRIAL</span>
             <h1>PServicios</h1>
@@ -64,14 +65,23 @@
 
     <!-- Aplicación Principal -->
     <div id="app-shell" class="app-shell hidden">
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden" data-close-sidebar></div>
       <!-- Barra lateral -->
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-          <div class="brand-badge">PS</div>
+          <img src="/img/logo.jpg" alt="Logo PServicios" class="brand-logo" />
           <div class="brand-text">
             <strong>PServicios</strong>
             <span>Control Industrial</span>
           </div>
+          <button
+            type="button"
+            class="btn-icon sidebar-close-btn mobile-only"
+            data-close-sidebar
+            aria-label="Cerrar menú"
+          >
+            &times;
+          </button>
         </div>
 
         <nav class="sidebar-nav" aria-label="Navegación principal">
@@ -83,6 +93,10 @@
             <span class="nav-icon" aria-hidden="true">&#9638;</span>
             <span>Salas</span>
           </button>
+          <button type="button" class="nav-item" data-view="entregas">
+            <span class="nav-icon" aria-hidden="true">&#9993;</span>
+            <span>Entregas de Turno</span>
+          </button>
           <button type="button" class="nav-item admin-only hidden" data-view="usuarios">
             <span class="nav-icon" aria-hidden="true">&#9787;</span>
             <span>Usuarios</span>
@@ -90,16 +104,21 @@
         </nav>
 
         <div class="sidebar-footer">
-          <div class="user-card">
+          <div class="user-card user-card-clickable" id="sidebar-user-card" data-action="open-profile" title="Gestionar mi perfil">
             <div class="user-avatar" id="user-avatar">PS</div>
             <div class="user-meta">
               <strong id="user-fullname">—</strong>
               <span class="role-pill" id="user-role-badge">—</span>
             </div>
           </div>
-          <button type="button" id="logout-btn" class="btn btn-outline-light btn-sm btn-block">
-            Cerrar sesión
-          </button>
+          <div class="sidebar-footer-actions">
+            <button type="button" id="profile-btn" class="btn btn-outline-light btn-sm btn-block" data-action="open-profile">
+              Mi Perfil
+            </button>
+            <button type="button" id="logout-btn" class="btn btn-outline-light btn-sm btn-block">
+              Cerrar sesión
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -115,7 +134,11 @@
             >
               &#9776;
             </button>
-            <div>
+            <div class="topbar-brand-mobile mobile-only" aria-label="PServicios">
+              <img src="/img/logo.jpg" alt="Logo PServicios" class="brand-logo brand-logo-sm" />
+            </div>
+            <div class="topbar-title-wrap">
+              <span class="topbar-brand-kicker mobile-only">PServicios</span>
               <h2 id="topbar-title">Panel Operativo</h2>
               <p id="topbar-subtitle" class="topbar-subtitle">
                 Indicadores KPI, gráficos operativos y tabla única de registros PServicios
@@ -123,10 +146,18 @@
             </div>
           </div>
 
-          <div class="topbar-right">
+          <div class="topbar-cta">
             <span id="sheets-pill" class="status-chip status-chip-muted hidden" title="Estado de sincronización Google Sheets">
               Sheets: Inactivo
             </span>
+            <button
+              type="button"
+              id="btn-team-message"
+              class="btn btn-secondary btn-sm admin-only hidden"
+              title="Publicar mensaje para todo el equipo"
+            >
+              &#128226; Mensaje al Equipo
+            </button>
             <button
               type="button"
               id="btn-new-registro"
@@ -134,18 +165,39 @@
             >
               + Nuevo Registro
             </button>
+          </div>
+
+          <div class="topbar-utilities">
             <button
               type="button"
               id="refresh-btn"
-              class="btn btn-secondary btn-sm"
+              class="btn btn-secondary btn-sm topbar-util-btn"
               title="Actualizar datos"
+              aria-label="Actualizar datos"
             >
-              &#8635; Actualizar
+              <span aria-hidden="true">&#8635;</span>
+              <span class="btn-label-desktop">Actualizar</span>
+            </button>
+            <button
+              type="button"
+              id="updates-bell-btn"
+              class="btn btn-secondary btn-sm bell-btn topbar-util-btn"
+              aria-label="Ver actualizaciones recientes"
+              title="Actualizaciones recientes"
+            >
+              <svg class="bell-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+              <span id="updates-badge" class="notif-badge hidden">0</span>
             </button>
           </div>
         </header>
 
         <main class="content">
+          <!-- Banner global de mensajes del administrador para todo el equipo -->
+          <section id="team-announcements-bar" class="team-announcements hidden" aria-label="Mensajes para todo el equipo"></section>
+
           <!-- VISTA: PANEL OPERATIVO (Filtro Tarjeta -> KPIs -> Gráficos -> Tabla Única de Registros al final) -->
           <section id="view-dashboard" class="view-section">
             <div class="stats-filter-bar" id="stats-tarjeta-filter">
@@ -205,6 +257,16 @@
                 <div class="toolbar-actions">
                   <button
                     type="button"
+                    id="btn-toggle-reg-filters"
+                    class="btn btn-secondary btn-xs"
+                    aria-expanded="false"
+                    aria-controls="panel-reg-filters"
+                  >
+                    &#9783; Filtros
+                    <span id="reg-filters-badge" class="filter-count-badge hidden">0</span>
+                  </button>
+                  <button
+                    type="button"
                     id="btn-sync-sheets"
                     class="btn btn-secondary btn-xs admin-only hidden"
                   >
@@ -213,7 +275,7 @@
                 </div>
               </div>
 
-              <div class="panel-filters">
+              <div id="panel-reg-filters" class="panel-filters hidden">
                 <div class="filters-grid">
                   <div class="filter-item">
                     <label for="filter-reg-sala">Sala</label>
@@ -247,6 +309,15 @@
                       <option value="en_proceso">En proceso</option>
                       <option value="diferida">Diferida</option>
                       <option value="cerrada">Cerrada</option>
+                    </select>
+                  </div>
+                  <div class="filter-item">
+                    <label for="filter-reg-prioridad">Prioridad</label>
+                    <select id="filter-reg-prioridad" class="input-control">
+                      <option value="">Todas las prioridades</option>
+                      <option value="1">Prioridad 1</option>
+                      <option value="2">Prioridad 2</option>
+                      <option value="3">Prioridad 3</option>
                     </select>
                   </div>
                   <div class="filter-item">
@@ -347,6 +418,120 @@
             <div id="equipo-detail-root"></div>
           </section>
 
+          <!-- VISTA: ENTREGAS DE TURNO (Notas Importantes primero -> Entregas por Turno) -->
+          <section id="view-entregas" class="view-section hidden">
+            <!-- Sección de Notas Importantes (conversaciones y favoritos) -->
+            <section id="notas-importantes-section" class="notas-importantes-section">
+              <div class="section-heading-row" style="margin-top: 0;">
+                <div>
+                  <h3>Notas Importantes del Equipo</h3>
+                  <span class="muted-text" id="notas-imp-count-label">Publica notas para todos, conversa en hilo y marca tus favoritos</span>
+                </div>
+                <div class="toolbar-actions">
+                  <button type="button" id="btn-new-nota-importante" class="btn btn-primary btn-sm">
+                    + Nueva Nota Importante
+                  </button>
+                </div>
+              </div>
+
+              <div class="toolbar notas-imp-toolbar">
+                <div class="stats-filter-pills" id="notas-imp-fav-filter">
+                  <button type="button" class="filter-pill-btn active" data-notas-fav="false">
+                    Todas
+                  </button>
+                  <button type="button" class="filter-pill-btn" data-notas-fav="true">
+                    &#9733; Favoritos
+                  </button>
+                </div>
+                <div class="filters-row" style="max-width: 380px;">
+                  <input
+                    type="search"
+                    id="filter-notas-imp-search"
+                    class="input-control"
+                    placeholder="Buscar en notas importantes y respuestas..."
+                  />
+                </div>
+              </div>
+
+              <div id="notas-importantes-list" class="important-notes-grid"></div>
+            </section>
+
+            <!-- Entregas por Turno (8001 Noche, 8002 Mañana, 8003 Tarde) -->
+            <div class="section-heading-row">
+              <div>
+                <h3>Entregas por Turno</h3>
+                <span class="muted-text">8001 Noche · 8002 Mañana · 8003 Tarde (más recientes primero)</span>
+              </div>
+            </div>
+
+            <div class="toolbar toolbar-entregas-header">
+              <div class="toolbar-actions">
+                <button
+                  type="button"
+                  id="btn-toggle-ent-filters"
+                  class="btn btn-secondary btn-sm"
+                  aria-expanded="false"
+                  aria-controls="panel-ent-filters"
+                >
+                  &#9783; Filtros
+                  <span id="ent-filters-badge" class="filter-count-badge hidden">0</span>
+                </button>
+              </div>
+              <div class="toolbar-actions">
+                <button type="button" id="btn-new-entrega" class="btn btn-primary btn-sm">
+                  + Nueva Entrega de Turno
+                </button>
+              </div>
+            </div>
+
+            <div id="panel-ent-filters" class="toolbar hidden">
+              <div class="filters-row">
+                <select id="filter-ent-turno" class="input-control">
+                  <option value="">Todos los turnos</option>
+                  <option value="8001">8001 — Noche</option>
+                  <option value="8002">8002 — Mañana</option>
+                  <option value="8003">8003 — Tarde</option>
+                </select>
+                <select id="filter-ent-estado" class="input-control">
+                  <option value="">Todos los estados</option>
+                  <option value="pendiente">Pendiente</option>
+                  <option value="visto">Visto</option>
+                  <option value="realizado">Realizado</option>
+                  <option value="cerrado">Cerrado</option>
+                </select>
+                <input type="date" id="filter-ent-fecha-desde" class="input-control" title="Fecha desde" />
+                <input type="date" id="filter-ent-fecha-hasta" class="input-control" title="Fecha hasta" />
+                <input
+                  type="search"
+                  id="filter-ent-search"
+                  class="input-control"
+                  placeholder="Buscar por mensaje, asunto o autor..."
+                />
+                <button type="button" id="clear-ent-filters" class="btn btn-ghost btn-sm">
+                  Limpiar
+                </button>
+              </div>
+            </div>
+
+            <article class="panel">
+              <div class="table-wrap table-wrap-noflow">
+                <table class="data-table entregas-table">
+                  <thead>
+                    <tr>
+                      <th class="col-ent-fecha">Día / Hora</th>
+                      <th class="col-ent-turno">Turno</th>
+                      <th class="col-ent-msg">Mensaje de Entrega</th>
+                      <th class="col-ent-autor">Registrado por</th>
+                      <th class="col-ent-estado">Estado</th>
+                      <th class="col-actions col-ent-actions">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="entregas-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
           <!-- VISTA: USUARIOS Y OPERADORES (SOLO ADMIN) -->
           <section id="view-usuarios" class="view-section hidden">
             <div class="toolbar">
@@ -404,6 +589,23 @@
         </main>
       </div>
     </div>
+
+    <!-- Panel deslizante de Actualizaciones (Campanita) -->
+    <aside id="updates-drawer" class="drawer hidden" aria-label="Actualizaciones recientes">
+      <div class="drawer-backdrop" data-close-drawer></div>
+      <div class="drawer-panel">
+        <div class="drawer-header">
+          <div>
+            <h3>Actualizaciones Recientes</h3>
+            <span class="muted-text" id="drawer-updates-subtitle">Actividad de registros y entregas de turno</span>
+          </div>
+          <button type="button" class="btn-icon" data-close-drawer aria-label="Cerrar">
+            &times;
+          </button>
+        </div>
+        <div id="drawer-updates-list" class="drawer-body alerts-list"></div>
+      </div>
+    </aside>
 
     <!-- Modal Genérico (Formularios CRUD y Detalle de Registro) -->
     <div id="modal-root" class="modal hidden" role="dialog" aria-modal="true">

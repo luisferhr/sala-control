@@ -101,8 +101,6 @@ export async function findById(id) {
          e.sala_id,
          e.criticidad,
          e.estado,
-         e.ultimo_mantenimiento,
-         e.proximo_mantenimiento,
          e.foto_url,
          e.caracteristicas,
          e.observaciones,

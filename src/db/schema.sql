@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   role VARCHAR(20) NOT NULL DEFAULT 'operator'
     CHECK (role IN ('admin', 'operator')),
+  avatar_url TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -56,8 +57,6 @@ CREATE TABLE IF NOT EXISTS equipos (
     CHECK (criticidad IN ('baja', 'media', 'alta', 'critica')),
   estado VARCHAR(25) NOT NULL DEFAULT 'operativo'
     CHECK (estado IN ('operativo', 'observacion', 'mantenimiento', 'fuera_servicio')),
-  ultimo_mantenimiento DATE,
-  proximo_mantenimiento DATE,
   foto_url TEXT,
   caracteristicas JSONB NOT NULL DEFAULT '[]'::jsonb,
   observaciones TEXT,
@@ -112,9 +111,77 @@ CREATE TABLE IF NOT EXISTS registro_historial (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS entregas_turno (
+  id SERIAL PRIMARY KEY,
+  fecha_turno DATE NOT NULL DEFAULT CURRENT_DATE,
+  turno VARCHAR(10) NOT NULL
+    CHECK (turno IN ('8001', '8002', '8003')),
+  asunto VARCHAR(160),
+  mensaje TEXT NOT NULL,
+  estado VARCHAR(20) NOT NULL DEFAULT 'pendiente'
+    CHECK (estado IN ('pendiente', 'visto', 'realizado', 'cerrado')),
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_by_nombre VARCHAR(120) NOT NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_by_nombre VARCHAR(120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS entrega_turno_notas (
+  id SERIAL PRIMARY KEY,
+  entrega_id INTEGER NOT NULL REFERENCES entregas_turno(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  autor_nombre VARCHAR(120) NOT NULL,
+  contenido TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS mensajes_equipo (
+  id SERIAL PRIMARY KEY,
+  titulo VARCHAR(160),
+  mensaje TEXT NOT NULL,
+  nivel VARCHAR(20) NOT NULL DEFAULT 'info'
+    CHECK (nivel IN ('info', 'importante', 'urgente')),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  autor_nombre VARCHAR(120) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notas_importantes (
+  id SERIAL PRIMARY KEY,
+  titulo VARCHAR(180),
+  contenido TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  autor_nombre VARCHAR(120) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notas_importantes_respuestas (
+  id SERIAL PRIMARY KEY,
+  nota_id INTEGER NOT NULL REFERENCES notas_importantes(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  autor_nombre VARCHAR(120) NOT NULL,
+  contenido TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notas_importantes_favoritos (
+  nota_id INTEGER NOT NULL REFERENCES notas_importantes(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (nota_id, user_id)
+);
+
 -- Migraciones idempotentes para bases de datos ya creadas
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 ALTER TABLE equipos ADD COLUMN IF NOT EXISTS foto_url TEXT;
 ALTER TABLE equipos ADD COLUMN IF NOT EXISTS caracteristicas JSONB NOT NULL DEFAULT '[]'::jsonb;
+DROP INDEX IF EXISTS idx_equipos_proximo_mantenimiento;
+ALTER TABLE equipos DROP COLUMN IF EXISTS ultimo_mantenimiento;
+ALTER TABLE equipos DROP COLUMN IF EXISTS proximo_mantenimiento;
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS numero_aviso VARCHAR(60);
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS numero_tarjeta VARCHAR(60);
 ALTER TABLE registros ADD COLUMN IF NOT EXISTS tarjeta_color VARCHAR(10);
@@ -245,7 +312,6 @@ CREATE INDEX IF NOT EXISTS idx_salas_estado ON salas(estado);
 CREATE INDEX IF NOT EXISTS idx_equipos_sala_id ON equipos(sala_id);
 CREATE INDEX IF NOT EXISTS idx_equipos_estado ON equipos(estado);
 CREATE INDEX IF NOT EXISTS idx_equipos_criticidad ON equipos(criticidad);
-CREATE INDEX IF NOT EXISTS idx_equipos_proximo_mantenimiento ON equipos(proximo_mantenimiento);
 
 CREATE INDEX IF NOT EXISTS idx_registros_sala_id ON registros(sala_id);
 CREATE INDEX IF NOT EXISTS idx_registros_equipo_id ON registros(equipo_id);
@@ -258,3 +324,12 @@ CREATE INDEX IF NOT EXISTS idx_registros_created_by ON registros(created_by);
 
 CREATE INDEX IF NOT EXISTS idx_registro_notas_registro_id ON registro_notas(registro_id);
 CREATE INDEX IF NOT EXISTS idx_registro_historial_registro_id ON registro_historial(registro_id);
+
+CREATE INDEX IF NOT EXISTS idx_entregas_turno_fecha ON entregas_turno(fecha_turno DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_entregas_turno_turno ON entregas_turno(turno);
+CREATE INDEX IF NOT EXISTS idx_entregas_turno_estado ON entregas_turno(estado);
+CREATE INDEX IF NOT EXISTS idx_entrega_turno_notas_entrega_id ON entrega_turno_notas(entrega_id);
+CREATE INDEX IF NOT EXISTS idx_mensajes_equipo_active ON mensajes_equipo(is_active, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notas_importantes_updated ON notas_importantes(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notas_importantes_resp_nota_id ON notas_importantes_respuestas(nota_id);
+CREATE INDEX IF NOT EXISTS idx_notas_importantes_fav_user ON notas_importantes_favoritos(user_id);

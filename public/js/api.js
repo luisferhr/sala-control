@@ -54,6 +54,10 @@ export const api = {
     request('/auth/login', { method: 'POST', body: credentials, skipAuthCallback: true }),
   logout: () => request('/auth/logout', { method: 'POST', skipAuthCallback: true }),
   me: () => request('/auth/me', { skipAuthCallback: true }),
+  updateProfile: (payload) => request('/auth/profile', { method: 'PUT', body: payload }),
+  uploadProfileAvatar: (dataUrl) =>
+    request('/auth/profile/avatar', { method: 'POST', body: { dataUrl } }),
+  deleteProfileAvatar: () => request('/auth/profile/avatar', { method: 'DELETE' }),
   getUsers: (filters = {}) => request(`/auth/users${buildQuery(filters)}`),
   createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
   updateUser: (id, payload) => request(`/auth/users/${id}`, { method: 'PUT', body: payload }),
@@ -89,10 +93,40 @@ export const api = {
   updateRegistro: (id, payload) => request(`/registros/${id}`, { method: 'PUT', body: payload }),
   changeRegistroStatus: (id, payload) =>
     request(`/registros/${id}/estado`, { method: 'PATCH', body: payload }),
+  changeRegistroEmpresa: (id, payload) =>
+    request(`/registros/${id}/empresa`, { method: 'PATCH', body: payload }),
   addRegistroNote: (id, payload) =>
     request(`/registros/${id}/notas`, { method: 'POST', body: payload }),
   deleteRegistro: (id) => request(`/registros/${id}`, { method: 'DELETE' }),
-  syncSheets: () => request('/registros/sync-sheets', { method: 'POST' })
+  syncSheets: () => request('/registros/sync-sheets', { method: 'POST' }),
+
+  // Entregas de Turno y Actualizaciones (Campanita)
+  getEntregas: (filters = {}) => request(`/entregas${buildQuery(filters)}`),
+  getEntrega: (id) => request(`/entregas/${id}`),
+  createEntrega: (payload) => request('/entregas', { method: 'POST', body: payload }),
+  updateEntregaEstado: (id, payload) =>
+    request(`/entregas/${id}/estado`, { method: 'PATCH', body: payload }),
+  addEntregaNote: (id, payload) =>
+    request(`/entregas/${id}/notas`, { method: 'POST', body: payload }),
+  deleteEntrega: (id) => request(`/entregas/${id}`, { method: 'DELETE' }),
+  getUpdates: (limit = 30) => request(`/entregas/updates${buildQuery({ limit })}`),
+
+  // Comunicados del administrador para todo el equipo
+  getTeamMessages: () => request('/entregas/anuncios'),
+  createTeamMessage: (payload) => request('/entregas/anuncios', { method: 'POST', body: payload }),
+  deleteTeamMessage: (id) => request(`/entregas/anuncios/${id}`, { method: 'DELETE' }),
+
+  // Notas importantes colaborativas (hilos y favoritos)
+  getNotasImportantes: (filters = {}) =>
+    request(`/entregas/notas-importantes${buildQuery(filters)}`),
+  createNotaImportante: (payload) =>
+    request('/entregas/notas-importantes', { method: 'POST', body: payload }),
+  addRespuestaNotaImportante: (notaId, payload) =>
+    request(`/entregas/notas-importantes/${notaId}/respuestas`, { method: 'POST', body: payload }),
+  toggleFavoritoNotaImportante: (notaId) =>
+    request(`/entregas/notas-importantes/${notaId}/favorito`, { method: 'POST' }),
+  deleteNotaImportante: (notaId) =>
+    request(`/entregas/notas-importantes/${notaId}`, { method: 'DELETE' })
 };
 
 export default api;

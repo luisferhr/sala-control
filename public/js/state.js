@@ -12,14 +12,21 @@ export const state = {
   // Listados visibles y entidades seleccionadas
   salas: [],
   registros: [],
+  entregas: [],
+  notasImportantes: [],
+  teamMessages: [],
+  updates: [],
   usuarios: [],
   selectedSala: null,
   selectedEquipo: null,
   selectedRegistro: null,
+  selectedEntrega: null,
   filters: {
     statsTarjeta: '',
     salaRegistrosTarjeta: '',
+    salaRegistrosPrioridad: '',
     equipoRegistrosTarjeta: '',
+    equipoRegistrosPrioridad: '',
     registros: {
       search: '',
       sala_id: '',
@@ -27,6 +34,7 @@ export const state = {
       operador_id: '',
       empresa: '',
       estado: '',
+      prioridad: '',
       tarjeta: '',
       fecha_desde: '',
       fecha_hasta: ''
@@ -34,6 +42,17 @@ export const state = {
     salas: {
       search: '',
       estado: ''
+    },
+    entregas: {
+      search: '',
+      turno: '',
+      estado: '',
+      fecha_desde: '',
+      fecha_hasta: ''
+    },
+    notasImportantes: {
+      favoritos: false,
+      search: ''
     },
     usuarios: {
       search: '',
@@ -56,13 +75,20 @@ export function resetState() {
   state.filterOptions = { operadores: [], empresas: [] };
   state.salas = [];
   state.registros = [];
+  state.entregas = [];
+  state.notasImportantes = [];
+  state.teamMessages = [];
+  state.updates = [];
   state.usuarios = [];
   state.selectedSala = null;
   state.selectedEquipo = null;
   state.selectedRegistro = null;
+  state.selectedEntrega = null;
   state.filters.statsTarjeta = '';
   state.filters.salaRegistrosTarjeta = '';
+  state.filters.salaRegistrosPrioridad = '';
   state.filters.equipoRegistrosTarjeta = '';
+  state.filters.equipoRegistrosPrioridad = '';
   state.filters.registros = {
     search: '',
     sala_id: '',
@@ -70,11 +96,14 @@ export function resetState() {
     operador_id: '',
     empresa: '',
     estado: '',
+    prioridad: '',
     tarjeta: '',
     fecha_desde: '',
     fecha_hasta: ''
   };
   state.filters.salas = { search: '', estado: '' };
+  state.filters.entregas = { search: '', turno: '', estado: '', fecha_desde: '', fecha_hasta: '' };
+  state.filters.notasImportantes = { favoritos: false, search: '' };
   state.filters.usuarios = { search: '', role: '', is_active: '' };
 }
 

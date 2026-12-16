@@ -310,6 +310,41 @@ export async function changeStatus(req, res, next) {
   }
 }
 
+export async function changeEmpresa(req, res, next) {
+  try {
+    const id = parsePositiveId(req.params.id, 'ID de registro');
+    const rawEmpresa = req.body?.empresa_ejecutora;
+    const cleanEmpresa =
+      rawEmpresa !== undefined && rawEmpresa !== null ? String(rawEmpresa).trim() : '';
+
+    if (!cleanEmpresa) {
+      throw new AppError(
+        'Debes ingresar el nombre de la empresa que ejecutará el trabajo.',
+        400,
+        'VALIDATION_ERROR'
+      );
+    }
+
+    const updated = await registroModel.changeEmpresa(
+      id,
+      { empresa_ejecutora: cleanEmpresa },
+      req.user
+    );
+    if (!updated) {
+      throw new AppError('Registro no encontrado.', 404, 'NOT_FOUND');
+    }
+
+    const sheetsSync = await tryAutoSyncSheets(updated);
+    return res.status(200).json({
+      message: 'Empresa ejecutora actualizada y registrada en notas.',
+      data: updated,
+      sheetsSync
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 export async function addNote(req, res, next) {
   try {
     const id = parsePositiveId(req.params.id, 'ID de registro');
@@ -378,6 +413,7 @@ export default {
   create,
   update,
   changeStatus,
+  changeEmpresa,
   addNote,
   syncSheets,
   remove

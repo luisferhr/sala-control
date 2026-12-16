@@ -1,10 +1,25 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import env from '../config/env.js';
 import userModel from '../models/user.model.js';
 import sessionModel from '../models/session.model.js';
 import { AppError } from '../middleware/error.middleware.js';
 import { extractSessionToken } from '../middleware/auth.middleware.js';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOADS_AVATARS_DIR = path.resolve(__dirname, '..', '..', 'public', 'uploads', 'avatars');
+
 const ALLOWED_ROLES = new Set(['admin', 'operator']);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const MIME_TO_EXT = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp'
+};
 
 function parsePositiveId(value, label = 'ID de usuario') {
   const parsed = Number.parseInt(String(value), 10);
@@ -22,6 +37,54 @@ function getCookieOptions(expiresAt) {
     path: '/',
     expires: expiresAt
   };
+}
+
+async function deleteAvatarFile(avatarUrl) {
+  if (!avatarUrl || typeof avatarUrl !== 'string' || !avatarUrl.startsWith('/uploads/avatars/')) {
+    return;
+  }
+  const filename = path.basename(avatarUrl);
+  const fullPath = path.join(UPLOADS_AVATARS_DIR, filename);
+  try {
+    await fs.unlink(fullPath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('[AVATAR] No se pudo eliminar foto de perfil anterior:', error.message);
+    }
+  }
+}
+
+async function saveAvatarBase64(userId, dataUrl) {
+  if (!dataUrl || typeof dataUrl !== 'string') {
+    throw new AppError('Debes seleccionar una imagen válida.', 400, 'VALIDATION_ERROR');
+  }
+
+  const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    throw new AppError(
+      'Formato de imagen no soportado. Usa JPG, PNG o WEBP.',
+      400,
+      'INVALID_IMAGE_FORMAT'
+    );
+  }
+
+  const mime = match[1].toLowerCase();
+  const ext = MIME_TO_EXT[mime];
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+
+  if (buffer.length === 0) {
+    throw new AppError('La imagen está vacía.', 400, 'EMPTY_IMAGE');
+  }
+  if (buffer.length > MAX_AVATAR_BYTES) {
+    throw new AppError('La imagen supera el máximo permitido (5 MB).', 400, 'IMAGE_TOO_LARGE');
+  }
+
+  await fs.mkdir(UPLOADS_AVATARS_DIR, { recursive: true });
+  const filename = `user-${userId}-${Date.now()}.${ext}`;
+  const fullPath = path.join(UPLOADS_AVATARS_DIR, filename);
+  await fs.writeFile(fullPath, buffer);
+
+  return `/uploads/avatars/${filename}`;
 }
 
 export async function login(req, res, next) {
@@ -56,7 +119,8 @@ export async function login(req, res, next) {
         username: user.username,
         full_name: user.full_name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        avatar_url: user.avatar_url
       },
       expiresAt: session.expiresAt
     });
@@ -90,6 +154,133 @@ export async function me(req, res) {
     user: req.user,
     expiresAt: req.sessionExpiresAt
   });
+}
+
+export async function updateProfile(req, res, next) {
+  try {
+    const body = req.body || {};
+
+    // Nombre y rol solo pueden ser modificados por un administrador desde gestión de usuarios
+    if (
+      (body.full_name !== undefined && String(body.full_name).trim() !== req.user.full_name) ||
+      (body.role !== undefined && String(body.role).trim() !== req.user.role) ||
+      (body.username !== undefined && String(body.username).trim() !== req.user.username)
+    ) {
+      throw new AppError(
+        'Solo un administrador puede cambiar el nombre, usuario o rol.',
+        403,
+        'PROFILE_FIELD_FORBIDDEN'
+      );
+    }
+
+    const rawEmail = body.email !== undefined ? String(body.email || '').trim() : req.user.email || '';
+    if (rawEmail && !EMAIL_REGEX.test(rawEmail)) {
+      throw new AppError('El formato del correo electrónico no es válido.', 400, 'VALIDATION_ERROR');
+    }
+
+    const currentPassword = String(body.current_password || '');
+    const newPassword = String(body.new_password || '');
+    const confirmPassword = body.confirm_password !== undefined ? String(body.confirm_password) : null;
+
+    if (newPassword) {
+      if (!currentPassword) {
+        throw new AppError(
+          'Debes ingresar tu contraseña actual para cambiar la clave.',
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
+      if (newPassword.length < 6) {
+        throw new AppError(
+          'La nueva contraseña debe tener al menos 6 caracteres.',
+          400,
+          'VALIDATION_ERROR'
+        );
+      }
+      if (confirmPassword !== null && newPassword !== confirmPassword) {
+        throw new AppError('La confirmación de la nueva contraseña no coincide.', 400, 'VALIDATION_ERROR');
+      }
+
+      const fullUser = await userModel.findByIdWithPassword(req.user.id);
+      if (!fullUser || !userModel.verifyPassword(currentPassword, fullUser.password_hash)) {
+        throw new AppError('La contraseña actual es incorrecta.', 400, 'INVALID_CURRENT_PASSWORD');
+      }
+    }
+
+    const updated = await userModel.updateProfile(req.user.id, {
+      email: rawEmail || null,
+      newPassword: newPassword || null
+    });
+
+    return res.status(200).json({
+      message: newPassword
+        ? 'Perfil y contraseña actualizados correctamente.'
+        : 'Perfil actualizado correctamente.',
+      user: {
+        id: updated.id,
+        username: updated.username,
+        full_name: updated.full_name,
+        email: updated.email,
+        role: updated.role,
+        avatar_url: updated.avatar_url
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function uploadProfileAvatar(req, res, next) {
+  try {
+    const existing = await userModel.findById(req.user.id);
+    if (!existing) {
+      throw new AppError('Usuario no encontrado.', 404, 'NOT_FOUND');
+    }
+
+    const avatarUrl = await saveAvatarBase64(req.user.id, req.body?.dataUrl);
+    await deleteAvatarFile(existing.avatar_url);
+    const updated = await userModel.updateAvatar(req.user.id, avatarUrl);
+
+    return res.status(200).json({
+      message: 'Foto de perfil actualizada correctamente.',
+      user: {
+        id: updated.id,
+        username: updated.username,
+        full_name: updated.full_name,
+        email: updated.email,
+        role: updated.role,
+        avatar_url: updated.avatar_url
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function deleteProfileAvatar(req, res, next) {
+  try {
+    const existing = await userModel.findById(req.user.id);
+    if (!existing) {
+      throw new AppError('Usuario no encontrado.', 404, 'NOT_FOUND');
+    }
+
+    await deleteAvatarFile(existing.avatar_url);
+    const updated = await userModel.updateAvatar(req.user.id, null);
+
+    return res.status(200).json({
+      message: 'Foto de perfil eliminada.',
+      user: {
+        id: updated.id,
+        username: updated.username,
+        full_name: updated.full_name,
+        email: updated.email,
+        role: updated.role,
+        avatar_url: updated.avatar_url
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 export async function listUsers(req, res, next) {
@@ -235,7 +426,11 @@ export async function deleteUser(req, res, next) {
     const id = parsePositiveId(req.params.id);
 
     if (req.user.id === id) {
-      throw new AppError('No puedes eliminar tu propio usuario con sesión activa.', 409, 'SELF_DELETE_FORBIDDEN');
+      throw new AppError(
+        'No puedes eliminar tu propio usuario con sesión activa.',
+        409,
+        'SELF_DELETE_FORBIDDEN'
+      );
     }
 
     const existing = await userModel.findById(id);
@@ -255,6 +450,8 @@ export async function deleteUser(req, res, next) {
     }
 
     const deleted = await userModel.deleteUser(id);
+    await deleteAvatarFile(deleted?.avatar_url);
+
     return res.status(200).json({
       message: `Usuario "${deleted.username}" eliminado correctamente.`,
       data: deleted
@@ -268,6 +465,9 @@ export default {
   login,
   logout,
   me,
+  updateProfile,
+  uploadProfileAvatar,
+  deleteProfileAvatar,
   listUsers,
   createUser,
   updateUser,

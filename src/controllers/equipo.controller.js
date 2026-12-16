@@ -11,7 +11,6 @@ const UPLOADS_EQUIPOS_DIR = path.resolve(__dirname, '..', '..', 'public', 'uploa
 
 const ALLOWED_ESTADOS = new Set(['operativo', 'observacion', 'mantenimiento', 'fuera_servicio']);
 const ALLOWED_CRITICIDADES = new Set(['baja', 'media', 'alta', 'critica']);
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const MIME_TO_EXT = {
   'image/jpeg': 'jpg',
@@ -26,17 +25,6 @@ function parsePositiveId(value, label = 'ID') {
     throw new AppError(`${label} inválido.`, 400, 'INVALID_ID');
   }
   return parsed;
-}
-
-function normalizeOptionalDate(value, fieldLabel) {
-  if (value === undefined || value === null || String(value).trim() === '') {
-    return null;
-  }
-  const str = String(value).trim().slice(0, 10);
-  if (!DATE_REGEX.test(str)) {
-    throw new AppError(`${fieldLabel} debe tener formato YYYY-MM-DD.`, 400, 'VALIDATION_ERROR');
-  }
-  return str;
 }
 
 function normalizeCaracteristicas(raw) {
@@ -128,8 +116,6 @@ async function validateEquipoPayload(body) {
     sala_id,
     criticidad = 'media',
     estado = 'operativo',
-    ultimo_mantenimiento = null,
-    proximo_mantenimiento = null,
     caracteristicas = [],
     observaciones = null
   } = body || {};
@@ -171,8 +157,6 @@ async function validateEquipoPayload(body) {
     sala_id: parsedSalaId,
     criticidad,
     estado,
-    ultimo_mantenimiento: normalizeOptionalDate(ultimo_mantenimiento, 'Último mantenimiento'),
-    proximo_mantenimiento: normalizeOptionalDate(proximo_mantenimiento, 'Próximo mantenimiento'),
     caracteristicas: normalizeCaracteristicas(caracteristicas),
     observaciones: observaciones ? String(observaciones) : null
   };

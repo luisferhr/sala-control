@@ -472,6 +472,57 @@ export async function addNote(registroId, { contenido }, actor) {
   });
 }
 
+export async function changeEmpresa(id, { empresa_ejecutora }, actor) {
+  const updatedId = await withTransaction(async (client) => {
+    const existingRes = await client.query(
+      'SELECT id, empresa_ejecutora FROM registros WHERE id = $1 FOR UPDATE',
+      [id]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return null;
+    }
+
+    const prevEmpresa = existing.empresa_ejecutora ? existing.empresa_ejecutora.trim() : '';
+    const nextEmpresa = empresa_ejecutora ? empresa_ejecutora.trim() : '';
+
+    await client.query(
+      `UPDATE registros
+       SET
+         empresa_ejecutora = $1,
+         updated_by = $2,
+         updated_at = NOW()
+       WHERE id = $3`,
+      [nextEmpresa || null, actor?.id || null, id]
+    );
+
+    const autorNombre = actor?.full_name || actor?.username || 'Sistema';
+    let noteText = '';
+    if (!prevEmpresa && nextEmpresa) {
+      noteText = `Empresa ejecutora asignada: ${nextEmpresa}.`;
+    } else if (prevEmpresa && nextEmpresa && prevEmpresa !== nextEmpresa) {
+      noteText = `Empresa ejecutora cambiada de "${prevEmpresa}" a "${nextEmpresa}".`;
+    } else if (prevEmpresa && !nextEmpresa) {
+      noteText = `Empresa ejecutora removida (anterior: "${prevEmpresa}").`;
+    } else {
+      noteText = `Empresa ejecutora confirmada: ${nextEmpresa}.`;
+    }
+
+    await client.query(
+      `INSERT INTO registro_notas (registro_id, user_id, autor_nombre, contenido)
+       VALUES ($1, $2, $3, $4)`,
+      [id, actor?.id || null, autorNombre, noteText]
+    );
+
+    return id;
+  });
+
+  if (!updatedId) {
+    return null;
+  }
+  return findById(updatedId);
+}
+
 export async function markSynced(id) {
   await query('UPDATE registros SET sheets_synced_at = NOW() WHERE id = $1', [id]);
 }
@@ -511,8 +562,7 @@ export async function getSummary({ tarjeta = '' } = {}) {
          COUNT(*) FILTER (WHERE estado = 'operativo')::int AS operativos,
          COUNT(*) FILTER (WHERE estado = 'observacion')::int AS observacion,
          COUNT(*) FILTER (WHERE estado = 'mantenimiento')::int AS mantenimiento,
-         COUNT(*) FILTER (WHERE estado = 'fuera_servicio')::int AS fuera_servicio,
-         COUNT(*) FILTER (WHERE proximo_mantenimiento IS NOT NULL AND proximo_mantenimiento <= CURRENT_DATE + 7)::int AS mantenimiento_proximo
+         COUNT(*) FILTER (WHERE estado = 'fuera_servicio')::int AS fuera_servicio
        FROM equipos`
     ),
     query(
@@ -623,21 +673,18 @@ export async function getNotifications() {
          e.nombre,
          e.estado,
          e.criticidad,
-         e.proximo_mantenimiento,
          s.codigo AS sala_codigo,
          s.nombre AS sala_nombre
        FROM equipos e
        INNER JOIN salas s ON s.id = e.sala_id
        WHERE e.estado IN ('fuera_servicio', 'mantenimiento', 'observacion')
-          OR (e.proximo_mantenimiento IS NOT NULL AND e.proximo_mantenimiento <= CURRENT_DATE + 7)
        ORDER BY
          CASE e.estado
            WHEN 'fuera_servicio' THEN 1
            WHEN 'mantenimiento' THEN 2
-           WHEN 'observacion' THEN 3
-           ELSE 4
+           ELSE 3
          END,
-         e.proximo_mantenimiento ASC NULLS LAST
+         e.codigo ASC
        LIMIT 15`
     ),
     query(
@@ -665,22 +712,9 @@ export async function getNotifications() {
     });
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-
   for (const eq of equiposAlertaRes.rows) {
-    const dueDate = eq.proximo_mantenimiento ? new Date(eq.proximo_mantenimiento) : null;
-    const dueDateStr =
-      dueDate && !Number.isNaN(dueDate.getTime()) ? dueDate.toISOString().slice(0, 10) : null;
-    const isOverdue = Boolean(dueDateStr && dueDateStr < todayStr);
-    const severity =
-      eq.estado === 'fuera_servicio' || isOverdue ? 'critical' : 'warning';
-
-    let reason = `Estado ${eq.estado.replace('_', ' ')}`;
-    if (isOverdue) {
-      reason = `Mantenimiento vencido (${dueDateStr})`;
-    } else if (dueDateStr && eq.estado === 'operativo') {
-      reason = `Mantenimiento próximo (${dueDateStr})`;
-    }
+    const severity = eq.estado === 'fuera_servicio' ? 'critical' : 'warning';
+    const reason = `Estado ${eq.estado.replace('_', ' ')}`;
 
     items.push({
       id: `eq-${eq.id}`,
@@ -690,7 +724,7 @@ export async function getNotifications() {
       code: eq.codigo,
       title: eq.nombre,
       detail: `${eq.sala_codigo} — ${reason}`,
-      timestamp: dueDateStr || new Date().toISOString()
+      timestamp: new Date().toISOString()
     });
   }
 
@@ -722,6 +756,7 @@ export default {
   create,
   update,
   changeStatus,
+  changeEmpresa,
   addNote,
   markSynced,
   remove,

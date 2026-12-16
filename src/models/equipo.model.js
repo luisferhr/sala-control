@@ -54,8 +54,6 @@ export async function findAll({
        s.nombre AS sala_nombre,
        e.criticidad,
        e.estado,
-       e.ultimo_mantenimiento,
-       e.proximo_mantenimiento,
        e.foto_url,
        e.caracteristicas,
        e.observaciones,
@@ -96,8 +94,6 @@ export async function findById(id) {
        s.ubicacion AS sala_ubicacion,
        e.criticidad,
        e.estado,
-       e.ultimo_mantenimiento,
-       e.proximo_mantenimiento,
        e.foto_url,
        e.caracteristicas,
        e.observaciones,
@@ -162,8 +158,6 @@ export async function create({
   sala_id,
   criticidad = 'media',
   estado = 'operativo',
-  ultimo_mantenimiento = null,
-  proximo_mantenimiento = null,
   foto_url = null,
   caracteristicas = [],
   observaciones = null
@@ -171,10 +165,9 @@ export async function create({
   const { rows } = await query(
     `INSERT INTO equipos (
        codigo, nombre, tipo, marca, modelo, numero_serie, sala_id,
-       criticidad, estado, ultimo_mantenimiento, proximo_mantenimiento,
-       foto_url, caracteristicas, observaciones
+       criticidad, estado, foto_url, caracteristicas, observaciones
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
      RETURNING id`,
     [
       codigo.trim().toUpperCase(),
@@ -186,8 +179,6 @@ export async function create({
       sala_id,
       criticidad,
       estado,
-      ultimo_mantenimiento || null,
-      proximo_mantenimiento || null,
       foto_url || null,
       JSON.stringify(Array.isArray(caracteristicas) ? caracteristicas : []),
       observaciones ? observaciones.trim() : null
@@ -208,8 +199,6 @@ export async function update(
     sala_id,
     criticidad,
     estado,
-    ultimo_mantenimiento = null,
-    proximo_mantenimiento = null,
     caracteristicas = [],
     observaciones = null
   }
@@ -226,12 +215,10 @@ export async function update(
        sala_id = $7,
        criticidad = $8,
        estado = $9,
-       ultimo_mantenimiento = $10,
-       proximo_mantenimiento = $11,
-       caracteristicas = $12::jsonb,
-       observaciones = $13,
+       caracteristicas = $10::jsonb,
+       observaciones = $11,
        updated_at = NOW()
-     WHERE id = $14
+     WHERE id = $12
      RETURNING id`,
     [
       codigo.trim().toUpperCase(),
@@ -243,8 +230,6 @@ export async function update(
       sala_id,
       criticidad,
       estado,
-      ultimo_mantenimiento || null,
-      proximo_mantenimiento || null,
       JSON.stringify(Array.isArray(caracteristicas) ? caracteristicas : []),
       observaciones ? observaciones.trim() : null,
       id

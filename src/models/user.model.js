@@ -28,7 +28,17 @@ export function verifyPassword(plainPassword, storedHash) {
 
 export async function findById(id) {
   const { rows } = await query(
-    `SELECT id, username, full_name, email, role, is_active, created_at, updated_at
+    `SELECT id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at
+     FROM users
+     WHERE id = $1`,
+    [id]
+  );
+  return rows[0] || null;
+}
+
+export async function findByIdWithPassword(id) {
+  const { rows } = await query(
+    `SELECT id, username, full_name, email, password_hash, role, avatar_url, is_active, created_at, updated_at
      FROM users
      WHERE id = $1`,
     [id]
@@ -38,7 +48,7 @@ export async function findById(id) {
 
 export async function findByUsernameWithPassword(username) {
   const { rows } = await query(
-    `SELECT id, username, full_name, email, password_hash, role, is_active, created_at, updated_at
+    `SELECT id, username, full_name, email, password_hash, role, avatar_url, is_active, created_at, updated_at
      FROM users
      WHERE LOWER(username) = LOWER($1)`,
     [username]
@@ -69,7 +79,7 @@ export async function listUsers({ search = '', role = '', isActive = null } = {}
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const { rows } = await query(
-    `SELECT id, username, full_name, email, role, is_active, created_at, updated_at
+    `SELECT id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at
      FROM users
      ${whereClause}
      ORDER BY
@@ -101,7 +111,7 @@ export async function createUser({
   const { rows } = await query(
     `INSERT INTO users (username, full_name, email, password_hash, role, is_active)
      VALUES ($1, $2, $3, $4, $5, $6)
-     RETURNING id, username, full_name, email, role, is_active, created_at, updated_at`,
+     RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
     [username.trim(), fullName.trim(), email ? email.trim() : null, passwordHash, role, isActive]
   );
   return rows[0];
@@ -124,7 +134,7 @@ export async function updateUser(
          password_hash = $6,
          updated_at = NOW()
        WHERE id = $7
-       RETURNING id, username, full_name, email, role, is_active, created_at, updated_at`,
+       RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
       [
         username.trim(),
         fullName.trim(),
@@ -148,8 +158,47 @@ export async function updateUser(
        is_active = $5,
        updated_at = NOW()
      WHERE id = $6
-     RETURNING id, username, full_name, email, role, is_active, created_at, updated_at`,
+     RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
     [username.trim(), fullName.trim(), email ? email.trim() : null, role, isActive, id]
+  );
+  return rows[0] || null;
+}
+
+export async function updateProfile(id, { email = null, newPassword = null }) {
+  if (newPassword && String(newPassword).length > 0) {
+    const passwordHash = hashPassword(newPassword);
+    const { rows } = await query(
+      `UPDATE users
+       SET
+         email = $1,
+         password_hash = $2,
+         updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
+      [email ? email.trim() : null, passwordHash, id]
+    );
+    return rows[0] || null;
+  }
+
+  const { rows } = await query(
+    `UPDATE users
+     SET
+       email = $1,
+       updated_at = NOW()
+     WHERE id = $2
+     RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
+    [email ? email.trim() : null, id]
+  );
+  return rows[0] || null;
+}
+
+export async function updateAvatar(id, avatarUrl) {
+  const { rows } = await query(
+    `UPDATE users
+     SET avatar_url = $1, updated_at = NOW()
+     WHERE id = $2
+     RETURNING id, username, full_name, email, role, avatar_url, is_active, created_at, updated_at`,
+    [avatarUrl || null, id]
   );
   return rows[0] || null;
 }
@@ -158,7 +207,7 @@ export async function deleteUser(id) {
   const { rows } = await query(
     `DELETE FROM users
      WHERE id = $1
-     RETURNING id, username, full_name, role`,
+     RETURNING id, username, full_name, role, avatar_url`,
     [id]
   );
   return rows[0] || null;
@@ -168,10 +217,13 @@ export default {
   hashPassword,
   verifyPassword,
   findById,
+  findByIdWithPassword,
   findByUsernameWithPassword,
   listUsers,
   countActiveAdmins,
   createUser,
   updateUser,
+  updateProfile,
+  updateAvatar,
   deleteUser
 };
